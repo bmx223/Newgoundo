@@ -2,6 +2,7 @@
   "expo": {
     "name": "GOUNDO",
     "slug": "GOUNDO",
+    "scheme": "goundo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,21 +11,59 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0B6E5F"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "ml.goundo.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "GOUNDO utilise votre position pour localiser précisément les incidents que vous signalez.",
+        "NSCameraUsageDescription": "GOUNDO utilise l'appareil photo pour joindre une photo à vos signalements.",
+        "NSPhotoLibraryUsageDescription": "GOUNDO accède à vos photos pour joindre une image à vos signalements."
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0B6E5F"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "ml.goundo.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "GOUNDO utilise votre position pour localiser les incidents signalés."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "GOUNDO accède à vos photos pour les joindre à un signalement.",
+          "cameraPermission": "GOUNDO utilise l'appareil photo pour photographier un incident."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0B6E5F"
+        }
+      ]
+    ]
   }
 }

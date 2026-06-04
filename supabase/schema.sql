@@ -1,0 +1,272 @@
+-- =============================================================================
+-- GOUNDO — Schéma de base de données Supabase (PostgreSQL)
+-- Application citoyenne de signalement d'incidents (Mali)
+--
+-- À exécuter dans : Supabase Dashboard > SQL Editor.
+-- Idempotent autant que possible (IF NOT EXISTS / CREATE OR REPLACE).
+-- =============================================================================
+
+-- Extensions ------------------------------------------------------------------
+create extension if not exists "uuid-ossp";
+
+-- =============================================================================
+-- ENUMS
+-- =============================================================================
+do $$ begin
+  create type denonciation_type as enum ('textuelle', 'vocale', 'combinee');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type denonciation_status as enum ('en cours', 'traité avec succès', 'rejeté');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type gravite_level as enum ('faible', 'moyenne', 'haute', 'critique');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type actualite_type as enum ('annonce', 'campagne', 'alerte');
+exception when duplicate_object then null; end $$;
+
+-- =============================================================================
+-- TABLE: profiles  (1-1 avec auth.users)
+-- =============================================================================
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users(id) on delete cascade,
+  phone_number text not null,
+  full_name    text,
+  avatar_url   text,
+  push_token   text,
+  locale       text not null default 'fr',
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- =============================================================================
+-- TABLE: categories  (référentiel des types d'incidents)
+-- =============================================================================
+create table if not exists public.categories (
+  id        text primary key,          -- 'fire', 'flood', ...
+  label     text not null,
+  emoji     text,
+  color     text,
+  ordre     int not null default 0,
+  active    boolean not null default true
+);
+
+insert into public.categories (id, label, emoji, color, ordre) values
+  ('fire',     'Incendie',   '🔥', '#E53935', 1),
+  ('flood',    'Inondation', '🌊', '#3B82F6', 2),
+  ('accident', 'Accident',   '🚗', '#F59E0B', 3),
+  ('power',    'Panne',      '⚡', '#0F9D58', 4),
+  ('security', 'Sécurité',   '🛡️', '#8B5CF6', 5),
+  ('other',    'Autre',      '📂', '#64748B', 9)
+on conflict (id) do nothing;
+
+-- =============================================================================
+-- TABLE: denonciations  (signalements)
+-- =============================================================================
+create table if not exists public.denonciations (
+  id              uuid primary key default uuid_generate_v4(),
+  user_id         uuid references auth.users(id) on delete set null,
+  tracking_number text not null unique,
+  type            denonciation_type not null default 'textuelle',
+  categorie       text references public.categories(id) default 'other',
+  gravite         gravite_level not null default 'moyenne',
+  description     text,
+  media_url       text,                       -- compat. ascendante (média principal)
+  media_urls      text[] not null default '{}',
+  latitude        double precision,
+  longitude       double precision,
+  repere_local    text not null default 'Adresse inconnue',
+  status          denonciation_status not null default 'en cours',
+  agent_assigne   text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+
+create index if not exists idx_denonciations_user    on public.denonciations(user_id);
+create index if not exists idx_denonciations_status  on public.denonciations(status);
+create index if not exists idx_denonciations_created on public.denonciations(created_at desc);
+create index if not exists idx_denonciations_geo     on public.denonciations(latitude, longitude);
+
+-- =============================================================================
+-- TABLE: denonciation_events  (timeline de suivi)
+-- =============================================================================
+create table if not exists public.denonciation_events (
+  id              uuid primary key default uuid_generate_v4(),
+  denonciation_id uuid not null references public.denonciations(id) on delete cascade,
+  status          denonciation_status not null,
+  message         text,
+  created_at      timestamptz not null default now()
+);
+create index if not exists idx_events_denonciation on public.denonciation_events(denonciation_id);
+
+-- =============================================================================
+-- TABLE: actualites
+-- =============================================================================
+create table if not exists public.actualites (
+  id         uuid primary key default uuid_generate_v4(),
+  titre      text not null,
+  contenu    text not null,
+  type       actualite_type not null default 'annonce',
+  image_url  text,
+  date_event timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_actualites_date on public.actualites(date_event desc);
+
+-- =============================================================================
+-- TABLE: notifications
+-- =============================================================================
+create table if not exists public.notifications (
+  id         uuid primary key default uuid_generate_v4(),
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  titre      text not null,
+  corps      text,
+  data       jsonb not null default '{}',
+  lue        boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_notifications_user on public.notifications(user_id, lue);
+
+-- =============================================================================
+-- TABLE: audit_logs  (traçabilité)
+-- =============================================================================
+create table if not exists public.audit_logs (
+  id         uuid primary key default uuid_generate_v4(),
+  user_id    uuid references auth.users(id) on delete set null,
+  action     text not null,
+  entity     text,
+  entity_id  text,
+  metadata   jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+-- =============================================================================
+-- TRIGGERS
+-- =============================================================================
+create or replace function public.set_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end $$;
+
+drop trigger if exists trg_profiles_updated on public.profiles;
+create trigger trg_profiles_updated before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_denonciations_updated on public.denonciations;
+create trigger trg_denonciations_updated before update on public.denonciations
+  for each row execute function public.set_updated_at();
+
+-- Création automatique du profil à l'inscription
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, phone_number)
+  values (new.id, coalesce(new.phone, ''))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists trg_on_auth_user_created on auth.users;
+create trigger trg_on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Ajout automatique d'un événement de timeline à chaque changement de statut
+create or replace function public.log_denonciation_status()
+returns trigger language plpgsql as $$
+begin
+  if (tg_op = 'INSERT') or (new.status is distinct from old.status) then
+    insert into public.denonciation_events (denonciation_id, status, message)
+    values (new.id, new.status, null);
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_denonciation_status on public.denonciations;
+create trigger trg_denonciation_status after insert or update on public.denonciations
+  for each row execute function public.log_denonciation_status();
+
+-- =============================================================================
+-- ROW LEVEL SECURITY
+-- =============================================================================
+alter table public.profiles            enable row level security;
+alter table public.denonciations       enable row level security;
+alter table public.denonciation_events enable row level security;
+alter table public.actualites          enable row level security;
+alter table public.notifications       enable row level security;
+alter table public.categories          enable row level security;
+alter table public.audit_logs          enable row level security;
+
+-- profiles : chacun ne voit/modifie que le sien
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles
+  for select using (auth.uid() = id);
+drop policy if exists "profiles_upsert_own" on public.profiles;
+create policy "profiles_upsert_own" on public.profiles
+  for insert with check (auth.uid() = id);
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own" on public.profiles
+  for update using (auth.uid() = id);
+
+-- denonciations : un citoyen ne voit / crée que les siennes
+drop policy if exists "denonciations_select_own" on public.denonciations;
+create policy "denonciations_select_own" on public.denonciations
+  for select using (auth.uid() = user_id);
+drop policy if exists "denonciations_insert_own" on public.denonciations;
+create policy "denonciations_insert_own" on public.denonciations
+  for insert with check (auth.uid() = user_id);
+drop policy if exists "denonciations_update_own" on public.denonciations;
+create policy "denonciations_update_own" on public.denonciations
+  for update using (auth.uid() = user_id);
+
+-- timeline : visible si le signalement parent appartient à l'utilisateur
+drop policy if exists "events_select_own" on public.denonciation_events;
+create policy "events_select_own" on public.denonciation_events
+  for select using (
+    exists (
+      select 1 from public.denonciations d
+      where d.id = denonciation_id and d.user_id = auth.uid()
+    )
+  );
+
+-- actualités & catégories : lecture publique (authentifiée)
+drop policy if exists "actualites_read" on public.actualites;
+create policy "actualites_read" on public.actualites
+  for select using (auth.role() = 'authenticated');
+drop policy if exists "categories_read" on public.categories;
+create policy "categories_read" on public.categories
+  for select using (true);
+
+-- notifications : chacun les siennes
+drop policy if exists "notifications_select_own" on public.notifications;
+create policy "notifications_select_own" on public.notifications
+  for select using (auth.uid() = user_id);
+drop policy if exists "notifications_update_own" on public.notifications;
+create policy "notifications_update_own" on public.notifications
+  for update using (auth.uid() = user_id);
+
+-- audit_logs : insertion par l'utilisateur, pas de lecture côté client
+drop policy if exists "audit_insert_own" on public.audit_logs;
+create policy "audit_insert_own" on public.audit_logs
+  for insert with check (auth.uid() = user_id);
+
+-- =============================================================================
+-- STORAGE : bucket "denonciations" (privé) + politiques
+-- =============================================================================
+insert into storage.buckets (id, name, public)
+values ('denonciations', 'denonciations', false)
+on conflict (id) do nothing;
+
+drop policy if exists "media_insert_own" on storage.objects;
+create policy "media_insert_own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'denonciations');
+
+drop policy if exists "media_read_own" on storage.objects;
+create policy "media_read_own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'denonciations');

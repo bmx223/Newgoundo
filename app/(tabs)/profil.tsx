@@ -1,0 +1,148 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useAuth } from '../../hooks/useAuth';
+import { fetchDenonciations } from '../../lib/reportService';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { colors, spacing, radius, typography } from '../../theme';
+
+export default function ProfilScreen() {
+  const router = useRouter();
+  const { isDemo, user, signOut } = useAuth();
+  const [reportCount, setReportCount] = useState<number | null>(null);
+
+  const displayName = isDemo
+    ? 'Citoyen (Démo)'
+    : user?.phone
+    ? `+${user.phone.replace(/^\+/, '')}`
+    : 'Citoyen';
+
+  const loadStats = useCallback(async () => {
+    try {
+      const userId = isDemo ? 'demo-user-id' : user?.id;
+      const data = await fetchDenonciations(userId);
+      setReportCount(data.length);
+    } catch {
+      setReportCount(0);
+    }
+  }, [isDemo, user?.id]);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  const handleSignOut = async () => {
+    await signOut();
+    router.replace('/(auth)/welcome');
+  };
+
+  const confirmSignOut = () => {
+    if (Platform.OS === 'web') {
+      handleSignOut();
+      return;
+    }
+    Alert.alert('Déconnexion', 'Voulez-vous vraiment vous déconnecter ?', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Déconnexion', style: 'destructive', onPress: handleSignOut },
+    ]);
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
+          </View>
+          <Text style={styles.name}>{displayName}</Text>
+          <Text style={styles.role}>{isDemo ? 'Compte de démonstration' : 'Citoyen vérifié'}</Text>
+        </View>
+
+        <View style={styles.statsRow}>
+          <Card style={styles.statCard}>
+            <Text style={styles.statValue}>{reportCount ?? '—'}</Text>
+            <Text style={styles.statLabel}>Signalements</Text>
+          </Card>
+          <Card style={styles.statCard}>
+            <Text style={styles.statValue}>🇲🇱</Text>
+            <Text style={styles.statLabel}>Mali</Text>
+          </Card>
+        </View>
+
+        <Text style={styles.sectionTitle}>Paramètres</Text>
+        <Card padded={false}>
+          <Row label="🗂️  Mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
+          <Divider />
+          <Row label="🌍  Langue : Français" onPress={() => Alert.alert('Bientôt', 'Bambara & Anglais arrivent en V2.')} />
+          <Divider />
+          <Row label="🔔  Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
+        </Card>
+
+        <Button
+          label="Se déconnecter"
+          onPress={confirmSignOut}
+          variant="ghost"
+          style={{ marginTop: spacing.xxl }}
+        />
+
+        {!isDemo && (
+          <TouchableOpacity
+            style={styles.deleteAccount}
+            onPress={() =>
+              Alert.alert(
+                'Supprimer le compte',
+                'Cette action est irréversible. Contactez le support pour finaliser la suppression.',
+                [{ text: 'Compris' }]
+              )
+            }
+          >
+            <Text style={styles.deleteText}>Supprimer mon compte</Text>
+          </TouchableOpacity>
+        )}
+
+        <Text style={styles.version}>GOUNDO v1.0.0</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const Row = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  <TouchableOpacity style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+    <Text style={styles.rowLabel}>{label}</Text>
+    <Text style={styles.rowChevron}>›</Text>
+  </TouchableOpacity>
+);
+
+const Divider = () => <View style={styles.divider} />;
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.xl, paddingBottom: 40 },
+  header: { alignItems: 'center', marginVertical: spacing.xl },
+  avatar: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
+  avatarText: { fontSize: 36, fontWeight: '800', color: colors.white },
+  name: { ...typography.h2 },
+  role: { ...typography.caption, marginTop: 4 },
+  statsRow: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.xl },
+  statCard: { flex: 1, alignItems: 'center' },
+  statValue: { fontSize: 24, fontWeight: '800', color: colors.primary },
+  statLabel: { ...typography.caption, marginTop: 4 },
+  sectionTitle: { ...typography.label, textTransform: 'uppercase', marginBottom: spacing.sm, marginLeft: spacing.xs },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg },
+  rowLabel: { fontSize: 15, fontWeight: '600', color: colors.text },
+  rowChevron: { fontSize: 22, color: colors.textFaint },
+  divider: { height: 1, backgroundColor: colors.border, marginLeft: spacing.lg },
+  deleteAccount: { alignItems: 'center', marginTop: spacing.lg, padding: spacing.md },
+  deleteText: { color: colors.danger, fontSize: 14, fontWeight: '600' },
+  version: { ...typography.caption, textAlign: 'center', marginTop: spacing.xxl, color: colors.textFaint },
+});

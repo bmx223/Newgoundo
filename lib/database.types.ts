@@ -1,0 +1,146 @@
+/**
+ * Types de la base de données GOUNDO, alignés sur supabase/schema.sql.
+ * Utilisés pour typer fortement le client Supabase (createClient<Database>).
+ */
+export type DenonciationType = 'textuelle' | 'vocale' | 'combinee';
+export type DenonciationStatus = 'en cours' | 'traité avec succès' | 'rejeté';
+export type GraviteLevel = 'faible' | 'moyenne' | 'haute' | 'critique';
+export type ActualiteType = 'annonce' | 'campagne' | 'alerte';
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          phone_number: string;
+          full_name: string | null;
+          avatar_url: string | null;
+          push_token: string | null;
+          locale: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          phone_number: string;
+          full_name?: string | null;
+          avatar_url?: string | null;
+          push_token?: string | null;
+          locale?: string;
+        };
+        Update: Partial<Database['public']['Tables']['profiles']['Insert']>;
+        Relationships: [];
+      };
+      denonciations: {
+        Row: {
+          id: string;
+          user_id: string | null;
+          tracking_number: string;
+          type: DenonciationType;
+          categorie: string | null;
+          gravite: GraviteLevel;
+          description: string | null;
+          media_url: string | null;
+          media_urls: string[];
+          latitude: number | null;
+          longitude: number | null;
+          repere_local: string;
+          status: DenonciationStatus;
+          agent_assigne: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string | null;
+          tracking_number: string;
+          type?: DenonciationType;
+          categorie?: string | null;
+          gravite?: GraviteLevel;
+          description?: string | null;
+          media_url?: string | null;
+          media_urls?: string[];
+          latitude?: number | null;
+          longitude?: number | null;
+          repere_local?: string;
+          status?: DenonciationStatus;
+          agent_assigne?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['denonciations']['Insert']>;
+        Relationships: [];
+      };
+      actualites: {
+        Row: {
+          id: string;
+          titre: string;
+          contenu: string;
+          type: ActualiteType;
+          image_url: string | null;
+          date_event: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          titre: string;
+          contenu: string;
+          type?: ActualiteType;
+          image_url?: string | null;
+          date_event?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['actualites']['Insert']>;
+        Relationships: [];
+      };
+      categories: {
+        Row: {
+          id: string;
+          label: string;
+          emoji: string | null;
+          color: string | null;
+          ordre: number;
+          active: boolean;
+        };
+        Insert: {
+          id: string;
+          label: string;
+          emoji?: string | null;
+          color?: string | null;
+          ordre?: number;
+          active?: boolean;
+        };
+        Update: Partial<Database['public']['Tables']['categories']['Insert']>;
+        Relationships: [];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          titre: string;
+          corps: string | null;
+          data: Record<string, unknown>;
+          lue: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          titre: string;
+          corps?: string | null;
+          data?: Record<string, unknown>;
+          lue?: boolean;
+        };
+        Update: Partial<Database['public']['Tables']['notifications']['Insert']>;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+    Enums: {
+      denonciation_type: DenonciationType;
+      denonciation_status: DenonciationStatus;
+      gravite_level: GraviteLevel;
+      actualite_type: ActualiteType;
+    };
+  };
+}

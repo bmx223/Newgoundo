@@ -1,0 +1,92 @@
+import React from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  ViewStyle,
+  TextStyle,
+} from 'react-native';
+import { colors, radius, shadows } from '../../theme';
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+type Size = 'md' | 'lg';
+
+interface ButtonProps {
+  label: string;
+  onPress: () => void;
+  variant?: Variant;
+  size?: Size;
+  loading?: boolean;
+  disabled?: boolean;
+  style?: ViewStyle;
+  accessibilityHint?: string;
+}
+
+const bg: Record<Variant, string> = {
+  primary: colors.primary,
+  secondary: colors.secondary,
+  danger: colors.danger,
+  ghost: 'transparent',
+};
+
+const fg: Record<Variant, string> = {
+  primary: colors.white,
+  secondary: colors.white,
+  danger: colors.white,
+  ghost: colors.primary,
+};
+
+export const Button: React.FC<ButtonProps> = ({
+  label,
+  onPress,
+  variant = 'primary',
+  size = 'lg',
+  loading = false,
+  disabled = false,
+  style,
+  accessibilityHint,
+}) => {
+  const isDisabled = disabled || loading;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      style={({ pressed }) => [
+        styles.base,
+        size === 'lg' ? styles.lg : styles.md,
+        { backgroundColor: bg[variant] },
+        variant !== 'ghost' && shadows.sm,
+        variant === 'ghost' && styles.ghost,
+        pressed && !isDisabled && styles.pressed,
+        isDisabled && styles.disabled,
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={fg[variant]} />
+      ) : (
+        <Text style={[styles.label, { color: fg[variant] } as TextStyle]}>{label}</Text>
+      )}
+    </Pressable>
+  );
+};
+
+const styles = StyleSheet.create({
+  base: {
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+  },
+  md: { height: 48, paddingHorizontal: 20 },
+  lg: { height: 56, paddingHorizontal: 24 },
+  ghost: { borderWidth: 1.5, borderColor: colors.primary },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  disabled: { opacity: 0.5 },
+  label: { fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
+});

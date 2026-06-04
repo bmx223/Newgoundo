@@ -1,0 +1,397 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Image,
+  ActivityIndicator,
+  Alert,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { submitReport } from '../../lib/reportService';
+import { upsertProfile, checkDemoMode } from '../../lib/reportService';
+import { supabase } from '../../lib/supabase';
+import { notifyLocal } from '../../lib/notifications';
+import { validateDescription, sanitizeText, DESCRIPTION_MAX } from '../../lib/validation';
+import { GraviteLevel } from '../../lib/database.types';
+import { Button } from '../../components/ui/Button';
+import { colors, spacing, radius, shadows, typography } from '../../theme';
+
+const categories = [
+  { id: 'fire', label: 'Incendie', emoji: '🔥', color: '#E53935' },
+  { id: 'flood', label: 'Inondation', emoji: '🌊', color: '#3B82F6' },
+  { id: 'accident', label: 'Accident', emoji: '🚗', color: '#F59E0B' },
+  { id: 'power', label: 'Panne', emoji: '⚡', color: '#0F9D58' },
+  { id: 'security', label: 'Sécurité', emoji: '🛡️', color: '#8B5CF6' },
+  { id: 'other', label: 'Autre', emoji: '📂', color: '#64748B' },
+];
+
+const gravites: { id: GraviteLevel; label: string; color: string }[] = [
+  { id: 'faible', label: 'Faible', color: colors.success },
+  { id: 'moyenne', label: 'Moyenne', color: colors.warning },
+  { id: 'haute', label: 'Haute', color: '#F97316' },
+  { id: 'critique', label: 'Critique', color: colors.danger },
+];
+
+function notify(title: string, message: string) {
+  if (Platform.OS === 'web') alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
+
+export default function SignalerScreen() {
+  const router = useRouter();
+  const [selectedCategory, setSelectedCategory] = useState('fire');
+  const [gravite, setGravite] = useState<GraviteLevel>('moyenne');
+  const [description, setDescription] = useState('');
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [locationAddress, setLocationAddress] = useState('');
+  const [loadingLocation, setLoadingLocation] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchLocation = useCallback(async () => {
+    setLoadingLocation(true);
+    try {
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setLocation(loc);
+      const geocode = await Location.reverseGeocodeAsync({
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+      });
+      if (geocode?.length > 0) {
+        const a = geocode[0];
+        const formatted = `${a.streetNumber || ''} ${a.street || ''}, ${a.city || ''} ${a.region || ''}`;
+        setLocationAddress(formatted.trim().replace(/^,|,$/g, '').trim() || 'Adresse inconnue');
+      } else {
+        setLocationAddress('Coordonnées obtenues');
+      }
+    } catch {
+      setLocationAddress("Impossible d'obtenir l'adresse");
+    } finally {
+      setLoadingLocation(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setLocationAddress('Localisation non autorisée');
+        return;
+      }
+      fetchLocation();
+    })();
+  }, [fetchLocation]);
+
+  const compressImage = async (uri: string): Promise<string> => {
+    try {
+      const manipulate = (ImageManipulator as unknown as {
+        manipulateAsync: (
+          uri: string,
+          actions: unknown[],
+          options?: unknown
+        ) => Promise<{ uri: string }>;
+      }).manipulateAsync;
+      const result = await manipulate(uri, [{ resize: { width: 1080 } }], { compress: 0.6 });
+      return result.uri;
+    } catch {
+      return uri;
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      notify('Permission requise', "L'accès à l'appareil photo est nécessaire.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [4, 3], quality: 1 });
+    if (!result.canceled && result.assets?.[0]) {
+      setImageUri(await compressImage(result.assets[0].uri));
+    }
+  };
+
+  const handlePickFromGallery = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [4, 3], quality: 1 });
+    if (!result.canceled && result.assets?.[0]) {
+      setImageUri(await compressImage(result.assets[0].uri));
+    }
+  };
+
+  const handleSubmit = async () => {
+    const cleanDescription = sanitizeText(description);
+    const error = validateDescription(cleanDescription);
+    if (error) {
+      notify('Champs requis', error);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const isDemo = await checkDemoMode();
+      let userId: string | null = 'demo-user-id';
+
+      if (!isDemo) {
+        const { data } = await supabase.auth.getSession();
+        userId = data.session?.user?.id ?? null;
+        if (!userId) {
+          notify('Connexion requise', 'Vous devez être connecté pour envoyer un signalement.');
+          setSubmitting(false);
+          return;
+        }
+        await upsertProfile({ id: userId, phone_number: data.session?.user?.phone || '' });
+      }
+
+      const result = await submitReport({
+        userId,
+        trackingNumber: `DN-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+        categorie: selectedCategory,
+        gravite,
+        description: cleanDescription,
+        imageUri,
+        latitude: location?.coords.latitude ?? null,
+        longitude: location?.coords.longitude ?? null,
+        repereLocal: locationAddress || 'Adresse inconnue',
+      });
+
+      if (result.queued) {
+        notifyLocal('Signalement en attente', 'Il sera envoyé dès le retour de la connexion.');
+        notify('Hors-ligne', 'Signalement enregistré et mis en file. Il sera envoyé automatiquement.');
+      } else {
+        notifyLocal('Signalement envoyé', 'Les secours ont été notifiés.');
+      }
+
+      setDescription('');
+      setImageUri(null);
+      router.replace('/(tabs)/suivi');
+    } catch (err: any) {
+      notify('Échec du signalement', err?.message || "Impossible d'envoyer le signalement.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <Text style={styles.sectionTitle}>Type d'Incident</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                style={[styles.categoryItem, isSelected && { backgroundColor: cat.color, borderColor: cat.color }]}
+                activeOpacity={0.8}
+                onPress={() => setSelectedCategory(cat.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`Catégorie ${cat.label}`}
+              >
+                <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                <Text style={[styles.categoryLabel, isSelected && { color: colors.white }]}>{cat.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <Text style={styles.sectionTitle}>Niveau de Gravité</Text>
+        <View style={styles.graviteRow}>
+          {gravites.map((g) => {
+            const isSelected = gravite === g.id;
+            return (
+              <TouchableOpacity
+                key={g.id}
+                style={[styles.graviteChip, isSelected && { backgroundColor: g.color, borderColor: g.color }]}
+                onPress={() => setGravite(g.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`Gravité ${g.label}`}
+              >
+                <Text style={[styles.graviteText, isSelected && { color: colors.white }]}>{g.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={styles.sectionTitle}>Description des Faits</Text>
+        <TextInput
+          style={styles.textArea}
+          placeholder="Décrivez précisément ce qu'il se passe..."
+          placeholderTextColor={colors.textFaint}
+          multiline
+          numberOfLines={4}
+          value={description}
+          onChangeText={setDescription}
+          maxLength={DESCRIPTION_MAX}
+          textAlignVertical="top"
+          accessibilityLabel="Description de l'incident"
+        />
+        <Text style={styles.charCount}>{description.length}/{DESCRIPTION_MAX}</Text>
+
+        <Text style={styles.sectionTitle}>Photo du Sinistre</Text>
+        {imageUri ? (
+          <View style={styles.previewContainer}>
+            <Image source={{ uri: imageUri }} style={styles.previewImage} accessibilityLabel="Aperçu de la photo" />
+            <TouchableOpacity style={styles.deleteImageButton} onPress={() => setImageUri(null)}>
+              <Text style={styles.deleteImageText}>Supprimer ×</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.photoRow}>
+            <TouchableOpacity style={styles.cameraButton} activeOpacity={0.7} onPress={handleTakePhoto}>
+              <Text style={styles.cameraEmoji}>📸</Text>
+              <Text style={styles.cameraText}>Photo</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.cameraButton} activeOpacity={0.7} onPress={handlePickFromGallery}>
+              <Text style={styles.cameraEmoji}>🖼️</Text>
+              <Text style={styles.cameraText}>Galerie</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <Text style={styles.sectionTitle}>Localisation</Text>
+        <View style={styles.locationContainer}>
+          <View style={styles.locationInfo}>
+            <Text style={styles.locationLabel}>📍 Adresse estimée :</Text>
+            {loadingLocation ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
+            ) : (
+              <Text style={styles.locationValue}>{locationAddress || 'En attente de localisation...'}</Text>
+            )}
+            {location && (
+              <Text style={styles.coordinates}>
+                Lat: {location.coords.latitude.toFixed(6)}, Lon: {location.coords.longitude.toFixed(6)}
+              </Text>
+            )}
+          </View>
+          <TouchableOpacity style={styles.refreshLocationButton} onPress={fetchLocation} disabled={loadingLocation}>
+            <Text style={styles.refreshLocationText}>Actualiser</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Button
+          label="ENVOYER LE SIGNALEMENT"
+          onPress={handleSubmit}
+          variant="danger"
+          loading={submitting}
+          style={{ marginHorizontal: spacing.xl, marginTop: spacing.xxxl }}
+          accessibilityHint="Envoie votre signalement aux services d'urgence"
+        />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  scrollContent: { paddingBottom: 40, paddingTop: spacing.md },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    marginHorizontal: spacing.xl,
+    marginTop: spacing.xl,
+    marginBottom: spacing.md,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  categoryScroll: { paddingHorizontal: spacing.xl, gap: spacing.md, paddingBottom: 4 },
+  categoryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.xl,
+    ...shadows.sm,
+  },
+  categoryEmoji: { fontSize: 18, marginRight: 6 },
+  categoryLabel: { fontSize: 14, fontWeight: '600', color: colors.text },
+  graviteRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.xl },
+  graviteChip: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  graviteText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
+  textArea: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginHorizontal: spacing.xl,
+    fontSize: 15,
+    color: colors.text,
+    height: 120,
+  },
+  charCount: { ...typography.label, marginHorizontal: spacing.xl, marginTop: 4, textAlign: 'right' },
+  photoRow: { flexDirection: 'row', gap: spacing.md, marginHorizontal: spacing.xl },
+  cameraButton: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.borderStrong,
+    borderStyle: 'dashed',
+    borderRadius: radius.lg,
+    paddingVertical: spacing.xxl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraEmoji: { fontSize: 28, marginBottom: 6 },
+  cameraText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+  previewContainer: { marginHorizontal: spacing.xl, position: 'relative', borderRadius: radius.lg, overflow: 'hidden' },
+  previewImage: { width: '100%', height: 200, resizeMode: 'cover' },
+  deleteImageButton: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.md,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+  },
+  deleteImageText: { color: colors.white, fontSize: 12, fontWeight: '600' },
+  locationContainer: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...shadows.sm,
+  },
+  locationInfo: { flex: 1, marginRight: spacing.md },
+  locationLabel: { fontSize: 12, fontWeight: '700', color: colors.textFaint, textTransform: 'uppercase' },
+  locationValue: { fontSize: 14, fontWeight: '600', color: colors.text, marginTop: 4 },
+  coordinates: {
+    fontSize: 11,
+    color: colors.textFaint,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    marginTop: 4,
+  },
+  refreshLocationButton: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+  },
+  refreshLocationText: { color: colors.primary, fontSize: 12, fontWeight: '700' },
+});
