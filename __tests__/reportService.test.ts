@@ -1,0 +1,132 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  checkDemoMode,
+  createDenonciation,
+  fetchDenonciations,
+  fetchActualites,
+  submitReport,
+  NewDenonciation,
+} from '../lib/reportService';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
+// Supabase non configuré => l'application bascule en mode démo (stockage local).
+jest.mock('../lib/supabase', () => ({
+  isSupabaseConfigured: false,
+  supabase: {},
+}));
+
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: jest.fn(() => Promise.resolve({ isConnected: true })) },
+}));
+
+const baseInput = {
+  userId: 'user-1',
+  trackingNumber: 'GND-123',
+  categorie: 'fire',
+  gravite: 'haute' as const,
+  description: 'Incendie dans le quartier',
+  repereLocal: 'Près du marché',
+};
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+});
+
+describe('checkDemoMode', () => {
+  it('retourne true quand Supabase n\'est pas configuré', async () => {
+    expect(await checkDemoMode()).toBe(true);
+  });
+});
+
+describe('createDenonciation (mode démo)', () => {
+  it('applique les valeurs par défaut et persiste localement', async () => {
+    const created = await createDenonciation({
+      tracking_number: 'GND-1',
+      user_id: 'user-1',
+    } as NewDenonciation);
+
+    expect(created.tracking_number).toBe('GND-1');
+    expect(created.type).toBe('textuelle');
+    expect(created.categorie).toBe('other');
+    expect(created.gravite).toBe('moyenne');
+    expect(created.status).toBe('en cours');
+    expect(created.repere_local).toBe('Adresse inconnue');
+    expect(created.id).toContain('mock-id-');
+
+    const stored = JSON.parse((await AsyncStorage.getItem('@denonciations')) ?? '[]');
+    expect(stored).toHaveLength(1);
+    expect(stored[0].tracking_number).toBe('GND-1');
+  });
+
+  it('insère les nouveaux signalements en tête de liste', async () => {
+    await createDenonciation({ tracking_number: 'GND-1', user_id: 'u' } as NewDenonciation);
+    await createDenonciation({ tracking_number: 'GND-2', user_id: 'u' } as NewDenonciation);
+
+    const list = await fetchDenonciations('u');
+    expect(list.map((r) => r.tracking_number)).toEqual(['GND-2', 'GND-1']);
+  });
+});
+
+describe('fetchDenonciations (mode démo)', () => {
+  it('filtre par utilisateur', async () => {
+    await createDenonciation({ tracking_number: 'A', user_id: 'user-1' } as NewDenonciation);
+    await createDenonciation({ tracking_number: 'B', user_id: 'user-2' } as NewDenonciation);
+
+    const mine = await fetchDenonciations('user-1');
+    expect(mine).toHaveLength(1);
+    expect(mine[0].tracking_number).toBe('A');
+  });
+
+  it('retourne tout quand aucun utilisateur n\'est fourni', async () => {
+    await createDenonciation({ tracking_number: 'A', user_id: 'user-1' } as NewDenonciation);
+    await createDenonciation({ tracking_number: 'B', user_id: 'user-2' } as NewDenonciation);
+
+    expect(await fetchDenonciations()).toHaveLength(2);
+  });
+});
+
+describe('fetchActualites (mode démo)', () => {
+  it('retourne les actualités de démonstration', async () => {
+    const news = await fetchActualites();
+    expect(news.length).toBeGreaterThanOrEqual(2);
+    expect(news[0]).toHaveProperty('titre');
+    expect(news[0]).toHaveProperty('contenu');
+  });
+});
+
+describe('submitReport (mode démo)', () => {
+  it('crée un signalement textuel sans image', async () => {
+    const result = await submitReport(baseInput);
+
+    expect(result.ok).toBe(true);
+    expect(result.queued).toBe(false);
+    if (!result.queued) {
+      expect(result.report.type).toBe('textuelle');
+      expect(result.report.categorie).toBe('fire');
+      expect(result.report.gravite).toBe('haute');
+      expect(result.report.tracking_number).toBe('GND-123');
+    }
+  });
+
+  it('marque le type « combinee » quand une image est jointe', async () => {
+    const result = await submitReport({ ...baseInput, imageUri: 'file:///photo.jpg' });
+
+    expect(result.queued).toBe(false);
+    if (!result.queued) {
+      expect(result.report.type).toBe('combinee');
+      // En démo, l'upload renvoie l'URI locale.
+      expect(result.report.media_url).toBe('file:///photo.jpg');
+    }
+  });
+
+  it('persiste le signalement soumis', async () => {
+    await submitReport(baseInput);
+    const list = await fetchDenonciations('user-1');
+    expect(list).toHaveLength(1);
+    expect(list[0].tracking_number).toBe('GND-123');
+  });
+});
