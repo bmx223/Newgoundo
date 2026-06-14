@@ -24,23 +24,8 @@ import { validateDescription, sanitizeText, DESCRIPTION_MAX } from '../../lib/va
 import { GraviteLevel } from '../../lib/database.types';
 import { Button } from '../../components/ui/Button';
 import { VoiceRecorder } from '../../components/VoiceRecorder';
+import { CATEGORIES as categories, GRAVITES as gravites } from '../../lib/categories';
 import { colors, spacing, radius, shadows, typography } from '../../theme';
-
-const categories = [
-  { id: 'fire', label: 'Incendie', emoji: '🔥', color: '#E53935' },
-  { id: 'flood', label: 'Inondation', emoji: '🌊', color: '#3B82F6' },
-  { id: 'accident', label: 'Accident', emoji: '🚗', color: '#F59E0B' },
-  { id: 'power', label: 'Panne', emoji: '⚡', color: '#0F9D58' },
-  { id: 'security', label: 'Sécurité', emoji: '🛡️', color: '#8B5CF6' },
-  { id: 'other', label: 'Autre', emoji: '📂', color: '#64748B' },
-];
-
-const gravites: { id: GraviteLevel; label: string; color: string }[] = [
-  { id: 'faible', label: 'Faible', color: colors.success },
-  { id: 'moyenne', label: 'Moyenne', color: colors.warning },
-  { id: 'haute', label: 'Haute', color: '#F97316' },
-  { id: 'critique', label: 'Critique', color: colors.danger },
-];
 
 function notify(title: string, message: string) {
   if (Platform.OS === 'web') alert(`${title}\n${message}`);
@@ -327,6 +312,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    minHeight: 48,
     borderRadius: radius.xl,
     ...shadows.sm,
   },
@@ -336,6 +322,8 @@ const styles = StyleSheet.create({
   graviteChip: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,

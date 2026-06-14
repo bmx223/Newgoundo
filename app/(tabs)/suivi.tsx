@@ -152,6 +152,8 @@ const styles = StyleSheet.create({
   filterBtn: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 20,
     backgroundColor: colors.background,
   },

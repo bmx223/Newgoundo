@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { SosButton } from '../../components/SosButton';
 import { colors } from '../../theme';
 
 function TabIcon({ emoji, color }: { emoji: string; color: string }) {
@@ -8,6 +9,7 @@ function TabIcon({ emoji, color }: { emoji: string; color: string }) {
 
 export default function TabLayout() {
   return (
+    <View style={styles.root}>
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -38,10 +40,13 @@ export default function TabLayout() {
         options={{ title: 'Profil', tabBarIcon: ({ color }) => <TabIcon emoji="👤" color={color} /> }}
       />
     </Tabs>
+      <SosButton />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   tabBar: {
     backgroundColor: colors.surface,
     borderTopWidth: 1,

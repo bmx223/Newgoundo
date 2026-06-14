@@ -19,23 +19,8 @@ import {
   DenonciationEventRow,
 } from '../../lib/reportService';
 import { TrackingBadge, TrackingStatus } from '../../components/TrackingBadge';
+import { getCategory, getGravite } from '../../lib/categories';
 import { colors, spacing, radius, shadows, typography } from '../../theme';
-
-const CATEGORIES: Record<string, { label: string; emoji: string }> = {
-  fire: { label: 'Incendie', emoji: '🔥' },
-  flood: { label: 'Inondation', emoji: '🌊' },
-  accident: { label: 'Accident', emoji: '🚗' },
-  power: { label: 'Panne', emoji: '⚡' },
-  security: { label: 'Sécurité', emoji: '🛡️' },
-  other: { label: 'Autre', emoji: '📂' },
-};
-
-const GRAVITES: Record<string, { label: string; color: string }> = {
-  faible: { label: 'Faible', color: colors.success },
-  moyenne: { label: 'Moyenne', color: colors.warning },
-  haute: { label: 'Haute', color: '#F97316' },
-  critique: { label: 'Critique', color: colors.danger },
-};
 
 const AUDIO_EXT = /\.(m4a|aac|mp3|wav|caf)(\?|$)/i;
 const isAudio = (uri: string) => AUDIO_EXT.test(uri) || uri.includes('-audio-');
@@ -109,8 +94,8 @@ export default function DenonciationDetailScreen() {
     load();
   }, [load]);
 
-  const category = report ? CATEGORIES[report.categorie ?? 'other'] ?? CATEGORIES.other : null;
-  const gravite = report ? GRAVITES[report.gravite] ?? GRAVITES.moyenne : null;
+  const category = report ? getCategory(report.categorie) : null;
+  const gravite = report ? getGravite(report.gravite) : null;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
