@@ -3,6 +3,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { Database, DenonciationStatus, GraviteLevel, DenonciationType } from './database.types';
 import { enqueue, flushQueue, QueuedDenonciation } from './offlineQueue';
+import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
 
 export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type DenonciationRow = Database['public']['Tables']['denonciations']['Row'];
@@ -41,6 +42,15 @@ async function uriToBlob(uri: string): Promise<Blob> {
   return response.blob();
 }
 
+const MEDIA_BUCKET = 'denonciations';
+const SIGNED_URL_TTL = 60 * 60; // 1 h
+
+/**
+ * Téléverse un média et renvoie son **chemin de stockage** (pas une URL).
+ * Le bucket `denonciations` étant privé, une URL publique ne serait pas accessible
+ * (lecture protégée par RLS) : on stocke donc le chemin et l'URL signée est générée
+ * à l'affichage via `getMediaSignedUrl`.
+ */
 export async function uploadDenonciationMedia(
   imageUri: string,
   denonciationId: string
@@ -48,17 +58,36 @@ export async function uploadDenonciationMedia(
   const isDemo = await checkDemoMode();
   if (isDemo) return imageUri; // rendu local en démo
 
-  const bucketName = 'denonciations';
   const fileName = `${denonciationId}-${Date.now()}.jpg`;
   const blob = await uriToBlob(imageUri);
 
   const { error } = await supabase.storage
-    .from(bucketName)
+    .from(MEDIA_BUCKET)
     .upload(fileName, blob, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
   if (error) throw error;
 
-  const { data } = supabase.storage.from(bucketName).getPublicUrl(fileName);
-  return data.publicUrl;
+  return fileName;
+}
+
+/**
+ * Résout un média stocké en URL affichable :
+ * - démo / URI local (`file:`, `content:`) / URL `http(s)` déjà résolue → renvoyé tel quel ;
+ * - chemin de stockage privé → URL signée temporaire (ou `null` si la signature échoue).
+ */
+export async function getMediaSignedUrl(
+  pathOrUri: string | null | undefined,
+  bucket = MEDIA_BUCKET
+): Promise<string | null> {
+  if (!pathOrUri) return null;
+  if (/^(https?:|file:|content:|data:)/.test(pathOrUri)) return pathOrUri;
+  const isDemo = await checkDemoMode();
+  if (isDemo) return pathOrUri;
+
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(pathOrUri, SIGNED_URL_TTL);
+  if (error) return null;
+  return data?.signedUrl ?? null;
 }
 
 // -----------------------------------------------------------------------------
@@ -223,7 +252,9 @@ export async function submitReport(input: SubmitReportInput): Promise<SubmitResu
   const online = isDemo ? true : await isOnline();
 
   if (!online) {
-    await enqueue({ payload, localImageUri: input.imageUri ?? null, queuedAt: new Date().toISOString() });
+    // Copie le média hors du cache (purgeable) vers un stockage persistant avant la mise en file.
+    const localImageUri = input.imageUri ? persistQueuedMedia(input.imageUri) : null;
+    await enqueue({ payload, localImageUri, queuedAt: new Date().toISOString() });
     return { ok: true, queued: true };
   }
 
@@ -258,8 +289,10 @@ export async function syncPendingReports(): Promise<{ sent: number; remaining: n
   return flushQueue(async (item: QueuedDenonciation) => {
     const report = await createDenonciation(item.payload);
     if (item.localImageUri) {
-      const mediaUrl = await uploadDenonciationMedia(item.localImageUri, report.id);
-      await supabase.from('denonciations').update({ media_url: mediaUrl }).eq('id', report.id);
+      const mediaPath = await uploadDenonciationMedia(item.localImageUri, report.id);
+      await supabase.from('denonciations').update({ media_url: mediaPath }).eq('id', report.id);
     }
+    // Envoi confirmé : on nettoie le fichier persistant (sans effet si déjà absent).
+    removeQueuedMedia(item.localImageUri);
   });
 }

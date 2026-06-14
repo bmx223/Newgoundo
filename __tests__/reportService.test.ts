@@ -5,6 +5,7 @@ import {
   fetchDenonciations,
   fetchActualites,
   submitReport,
+  getMediaSignedUrl,
   NewDenonciation,
 } from '../lib/reportService';
 
@@ -128,5 +129,24 @@ describe('submitReport (mode démo)', () => {
     const list = await fetchDenonciations('user-1');
     expect(list).toHaveLength(1);
     expect(list[0].tracking_number).toBe('GND-123');
+  });
+});
+
+describe('getMediaSignedUrl', () => {
+  it('retourne null pour une valeur absente', async () => {
+    expect(await getMediaSignedUrl(null)).toBeNull();
+    expect(await getMediaSignedUrl(undefined)).toBeNull();
+    expect(await getMediaSignedUrl('')).toBeNull();
+  });
+
+  it('renvoie tel quel un URI local ou une URL http', async () => {
+    expect(await getMediaSignedUrl('file:///photo.jpg')).toBe('file:///photo.jpg');
+    expect(await getMediaSignedUrl('content://media/42')).toBe('content://media/42');
+    expect(await getMediaSignedUrl('https://cdn.example/x.jpg')).toBe('https://cdn.example/x.jpg');
+  });
+
+  it('renvoie le chemin inchangé en mode démo', async () => {
+    // En démo, pas de signature Supabase : le chemin sert directement de référence locale.
+    expect(await getMediaSignedUrl('mock-id-1-123.jpg')).toBe('mock-id-1-123.jpg');
   });
 });
