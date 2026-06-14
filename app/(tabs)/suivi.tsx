@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
@@ -32,6 +33,7 @@ const formatDate = (iso: string | null) =>
     : 'Date inconnue';
 
 export default function SuiviScreen() {
+  const router = useRouter();
   const { isDemo, user } = useAuth();
   const [filter, setFilter] = useState<Filter>('all');
   const [reports, setReports] = useState<ReportItem[]>([]);
@@ -117,7 +119,7 @@ export default function SuiviScreen() {
             description={item.description || ''}
             date={item.displayDate}
             status={(item.status as TrackingStatus) || 'en cours'}
-            onPress={() => {}}
+            onPress={() => router.push(`/denonciation/${item.id}`)}
           />
         )}
         ListEmptyComponent={

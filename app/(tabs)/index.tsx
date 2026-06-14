@@ -126,7 +126,7 @@ export default function HomeScreen() {
         description={report.description || 'Aucune description.'}
         date={report.formattedDate}
         status={(report.status as TrackingStatus) || 'en cours'}
-        onPress={() => router.push('/(tabs)/suivi')}
+        onPress={() => router.push(`/denonciation/${report.id}`)}
       />
     ));
   };

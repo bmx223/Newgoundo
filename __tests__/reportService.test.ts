@@ -3,6 +3,8 @@ import {
   checkDemoMode,
   createDenonciation,
   fetchDenonciations,
+  fetchDenonciationById,
+  fetchDenonciationEvents,
   fetchActualites,
   submitReport,
   getMediaSignedUrl,
@@ -158,6 +160,31 @@ describe('submitReport (mode démo)', () => {
     const list = await fetchDenonciations('user-1');
     expect(list).toHaveLength(1);
     expect(list[0].tracking_number).toBe('GND-123');
+  });
+});
+
+describe('fetchDenonciationById / fetchDenonciationEvents (mode démo)', () => {
+  it('retrouve un signalement par son id, ou null', async () => {
+    const created = await createDenonciation({
+      tracking_number: 'GND-ID',
+      user_id: 'u',
+    } as NewDenonciation);
+
+    const found = await fetchDenonciationById(created.id);
+    expect(found?.tracking_number).toBe('GND-ID');
+    expect(await fetchDenonciationById('inconnu')).toBeNull();
+  });
+
+  it('synthétise une étape de timeline reflétant le statut du signalement', async () => {
+    const created = await createDenonciation({
+      tracking_number: 'GND-EVT',
+      user_id: 'u',
+    } as NewDenonciation);
+
+    const events = await fetchDenonciationEvents(created.id);
+    expect(events).toHaveLength(1);
+    expect(events[0].status).toBe('en cours');
+    expect(events[0].denonciation_id).toBe(created.id);
   });
 });
 

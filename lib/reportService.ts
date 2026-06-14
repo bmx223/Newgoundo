@@ -9,6 +9,7 @@ export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type DenonciationRow = Database['public']['Tables']['denonciations']['Row'];
 export type NewDenonciation = Database['public']['Tables']['denonciations']['Insert'];
 export type ActualiteRow = Database['public']['Tables']['actualites']['Row'];
+export type DenonciationEventRow = Database['public']['Tables']['denonciation_events']['Row'];
 
 const DEMO_REPORTS_KEY = '@denonciations';
 const DEMO_FLAG_KEY = 'is_demo_mode';
@@ -215,6 +216,55 @@ export async function fetchDenonciations(userId?: string | null): Promise<Denonc
   if (userId) query = query.eq('user_id', userId);
 
   const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Récupère un signalement par son identifiant, ou `null`. */
+export async function fetchDenonciationById(id: string): Promise<DenonciationRow | null> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    const existing = await AsyncStorage.getItem(DEMO_REPORTS_KEY);
+    const list: DenonciationRow[] = existing ? JSON.parse(existing) : [];
+    return list.find((r) => r.id === id) ?? null;
+  }
+
+  const { data, error } = await supabase
+    .from('denonciations')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+/**
+ * Récupère la timeline de suivi d'un signalement (ordre chronologique).
+ * En démo, faute de table d'événements, on synthétise une étape de création.
+ */
+export async function fetchDenonciationEvents(
+  denonciationId: string
+): Promise<DenonciationEventRow[]> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    const report = await fetchDenonciationById(denonciationId);
+    if (!report) return [];
+    return [
+      {
+        id: `evt-${denonciationId}`,
+        denonciation_id: denonciationId,
+        status: report.status,
+        message: null,
+        created_at: report.created_at,
+      },
+    ];
+  }
+
+  const { data, error } = await supabase
+    .from('denonciation_events')
+    .select('*')
+    .eq('denonciation_id', denonciationId)
+    .order('created_at', { ascending: true });
   if (error) throw error;
   return data ?? [];
 }

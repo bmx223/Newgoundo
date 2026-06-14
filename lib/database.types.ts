@@ -70,6 +70,23 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['denonciations']['Insert']>;
         Relationships: [];
       };
+      denonciation_events: {
+        Row: {
+          id: string;
+          denonciation_id: string;
+          status: DenonciationStatus;
+          message: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          denonciation_id: string;
+          status: DenonciationStatus;
+          message?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['denonciation_events']['Insert']>;
+        Relationships: [];
+      };
       actualites: {
         Row: {
           id: string;
