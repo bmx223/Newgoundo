@@ -152,9 +152,10 @@ export default function SignalerScreen() {
         await upsertProfile({ id: userId, phone_number: data.session?.user?.phone || '' });
       }
 
+      const trackingNumber = `DN-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
       const result = await submitReport({
         userId,
-        trackingNumber: `DN-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+        trackingNumber,
         categorie: selectedCategory,
         gravite,
         description: cleanDescription,
@@ -167,7 +168,6 @@ export default function SignalerScreen() {
 
       if (result.queued) {
         notifyLocal('Signalement en attente', 'Il sera envoyé dès le retour de la connexion.');
-        notify('Hors-ligne', 'Signalement enregistré et mis en file. Il sera envoyé automatiquement.');
       } else {
         notifyLocal('Signalement envoyé', 'Les secours ont été notifiés.');
       }
@@ -175,7 +175,10 @@ export default function SignalerScreen() {
       setDescription('');
       setImageUri(null);
       setAudioUri(null);
-      router.replace('/(tabs)/suivi');
+      router.replace({
+        pathname: '/confirmation',
+        params: { tracking: trackingNumber, queued: result.queued ? '1' : '0' },
+      });
     } catch (err: any) {
       notify('Échec du signalement', err?.message || "Impossible d'envoyer le signalement.");
     } finally {
