@@ -153,6 +153,30 @@ export async function createDenonciation(denonciation: NewDenonciation): Promise
   return data;
 }
 
+/**
+ * Recherche un signalement par son numéro de suivi (unique), ou `null`.
+ * Sert à rendre la resynchronisation idempotente : on évite de recréer un
+ * signalement déjà inséré lors d'une tentative précédente.
+ */
+export async function findDenonciationByTracking(
+  trackingNumber: string
+): Promise<DenonciationRow | null> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    const existing = await AsyncStorage.getItem(DEMO_REPORTS_KEY);
+    const list: DenonciationRow[] = existing ? JSON.parse(existing) : [];
+    return list.find((r) => r.tracking_number === trackingNumber) ?? null;
+  }
+
+  const { data, error } = await supabase
+    .from('denonciations')
+    .select('*')
+    .eq('tracking_number', trackingNumber)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
 export async function fetchDenonciations(userId?: string | null): Promise<DenonciationRow[]> {
   const isDemo = await checkDemoMode();
   if (isDemo) {
@@ -287,7 +311,11 @@ export async function submitReport(input: SubmitReportInput): Promise<SubmitResu
 export async function syncPendingReports(): Promise<{ sent: number; remaining: number }> {
   if (!(await isOnline())) return { sent: 0, remaining: -1 };
   return flushQueue(async (item: QueuedDenonciation) => {
-    const report = await createDenonciation(item.payload);
+    // Idempotence : si une tentative précédente a déjà inséré le signalement
+    // (mais échoué plus loin, ex. upload média), on le réutilise au lieu de
+    // recréer un doublon — ce qui violerait l'unicité de tracking_number.
+    const existing = await findDenonciationByTracking(item.payload.tracking_number);
+    const report = existing ?? (await createDenonciation(item.payload));
     if (item.localImageUri) {
       const mediaPath = await uploadDenonciationMedia(item.localImageUri, report.id);
       await supabase.from('denonciations').update({ media_url: mediaPath }).eq('id', report.id);

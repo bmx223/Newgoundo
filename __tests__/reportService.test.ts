@@ -6,8 +6,10 @@ import {
   fetchActualites,
   submitReport,
   getMediaSignedUrl,
+  syncPendingReports,
   NewDenonciation,
 } from '../lib/reportService';
+import { enqueue, queueLength } from '../lib/offlineQueue';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -148,5 +150,37 @@ describe('getMediaSignedUrl', () => {
   it('renvoie le chemin inchangé en mode démo', async () => {
     // En démo, pas de signature Supabase : le chemin sert directement de référence locale.
     expect(await getMediaSignedUrl('mock-id-1-123.jpg')).toBe('mock-id-1-123.jpg');
+  });
+});
+
+describe('syncPendingReports (idempotence)', () => {
+  const queued = (tracking: string): Parameters<typeof enqueue>[0] => ({
+    payload: { tracking_number: tracking, repere_local: 'Bamako' } as NewDenonciation,
+    localImageUri: null,
+    queuedAt: new Date().toISOString(),
+  });
+
+  it('envoie les signalements en file et vide la file', async () => {
+    await enqueue(queued('GND-Q1'));
+    const result = await syncPendingReports();
+
+    expect(result).toEqual({ sent: 1, remaining: 0 });
+    expect(await queueLength()).toBe(0);
+    const list = await fetchDenonciations();
+    expect(list.map((r) => r.tracking_number)).toContain('GND-Q1');
+  });
+
+  it('ne crée pas de doublon si le même tracking_number est resynchronisé', async () => {
+    // 1re synchro : insertion.
+    await enqueue(queued('GND-DUP'));
+    await syncPendingReports();
+
+    // Le même signalement se retrouve à nouveau en file (ex. tentative précédente
+    // ayant échoué après l'insert) : la 2e synchro doit le réutiliser, pas le recréer.
+    await enqueue(queued('GND-DUP'));
+    await syncPendingReports();
+
+    const matches = (await fetchDenonciations()).filter((r) => r.tracking_number === 'GND-DUP');
+    expect(matches).toHaveLength(1);
   });
 });
