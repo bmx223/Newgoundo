@@ -11,6 +11,7 @@ const QUEUE_KEY = '@pending_denonciations';
 export interface QueuedDenonciation {
   payload: NewDenonciation;
   localImageUri?: string | null;
+  localAudioUri?: string | null;
   queuedAt: string;
 }
 

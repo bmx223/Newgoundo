@@ -19,7 +19,8 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "GOUNDO utilise votre position pour localiser précisément les incidents que vous signalez.",
         "NSCameraUsageDescription": "GOUNDO utilise l'appareil photo pour joindre une photo à vos signalements.",
-        "NSPhotoLibraryUsageDescription": "GOUNDO accède à vos photos pour joindre une image à vos signalements."
+        "NSPhotoLibraryUsageDescription": "GOUNDO accède à vos photos pour joindre une image à vos signalements.",
+        "NSMicrophoneUsageDescription": "GOUNDO utilise le microphone pour joindre un message vocal à vos signalements."
       }
     },
     "android": {
@@ -34,6 +35,7 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "CAMERA",
+        "RECORD_AUDIO",
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE",
         "RECEIVE_BOOT_COMPLETED",
@@ -62,6 +64,12 @@
         "expo-notifications",
         {
           "color": "#0B6E5F"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "GOUNDO utilise le microphone pour joindre un message vocal à vos signalements."
         }
       ]
     ]

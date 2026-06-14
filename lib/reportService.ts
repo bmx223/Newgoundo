@@ -70,6 +70,28 @@ export async function uploadDenonciationMedia(
 }
 
 /**
+ * Téléverse un enregistrement audio (message vocal) et renvoie son **chemin de stockage**.
+ * Même bucket privé que les photos ; l'URL signée est générée à la lecture.
+ */
+export async function uploadDenonciationAudio(
+  audioUri: string,
+  denonciationId: string
+): Promise<string> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) return audioUri; // rendu local en démo
+
+  const fileName = `${denonciationId}-audio-${Date.now()}.m4a`;
+  const blob = await uriToBlob(audioUri);
+
+  const { error } = await supabase.storage
+    .from(MEDIA_BUCKET)
+    .upload(fileName, blob, { contentType: 'audio/m4a', cacheControl: '3600', upsert: false });
+  if (error) throw error;
+
+  return fileName;
+}
+
+/**
  * Résout un média stocké en URL affichable :
  * - démo / URI local (`file:`, `content:`) / URL `http(s)` déjà résolue → renvoyé tel quel ;
  * - chemin de stockage privé → URL signée temporaire (ou `null` si la signature échoue).
@@ -243,6 +265,7 @@ export interface SubmitReportInput {
   gravite: GraviteLevel;
   description: string;
   imageUri?: string | null;
+  audioUri?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   repereLocal: string;
@@ -252,8 +275,15 @@ export type SubmitResult =
   | { ok: true; queued: false; report: DenonciationRow }
   | { ok: true; queued: true };
 
+/** Déduit le type de signalement selon les médias joints. */
+function resolveType(hasImage: boolean, hasAudio: boolean): DenonciationType {
+  if (hasAudio && !hasImage) return 'vocale';
+  if (hasImage) return 'combinee';
+  return 'textuelle';
+}
+
 function buildPayload(input: SubmitReportInput): NewDenonciation {
-  const type: DenonciationType = input.imageUri ? 'combinee' : 'textuelle';
+  const type = resolveType(!!input.imageUri, !!input.audioUri);
   return {
     user_id: input.userId,
     tracking_number: input.trackingNumber,
@@ -270,40 +300,72 @@ function buildPayload(input: SubmitReportInput): NewDenonciation {
   };
 }
 
+/**
+ * Téléverse les médias joints (photo et/ou audio), met à jour le signalement
+ * (`media_url` principal + `media_urls`) et reflète le résultat sur l'objet `report`.
+ * Un échec d'upload n'invalide jamais le signalement (déjà créé).
+ */
+async function attachMediaToReport(
+  report: DenonciationRow,
+  media: { imageUri?: string | null; audioUri?: string | null },
+  isDemo: boolean
+): Promise<void> {
+  let imagePath: string | null = null;
+  let audioPath: string | null = null;
+
+  if (media.imageUri) {
+    try {
+      imagePath = await uploadDenonciationMedia(media.imageUri, report.id);
+    } catch {
+      // ignore : l'échec de l'upload photo ne doit pas invalider le signalement
+    }
+  }
+  if (media.audioUri) {
+    try {
+      audioPath = await uploadDenonciationAudio(media.audioUri, report.id);
+    } catch {
+      // ignore : l'échec de l'upload audio ne doit pas invalider le signalement
+    }
+  }
+
+  const mediaUrls = [imagePath, audioPath].filter((p): p is string => !!p);
+  if (mediaUrls.length === 0) return;
+
+  const primary = imagePath ?? audioPath; // la photo prime comme média principal
+  if (isDemo) {
+    const existing = await AsyncStorage.getItem(DEMO_REPORTS_KEY);
+    const list: DenonciationRow[] = existing ? JSON.parse(existing) : [];
+    const idx = list.findIndex((r) => r.id === report.id);
+    if (idx !== -1) {
+      list[idx].media_url = primary;
+      list[idx].media_urls = mediaUrls;
+      await AsyncStorage.setItem(DEMO_REPORTS_KEY, JSON.stringify(list));
+    }
+  } else {
+    await supabase
+      .from('denonciations')
+      .update({ media_url: primary, media_urls: mediaUrls })
+      .eq('id', report.id);
+  }
+  report.media_url = primary;
+  report.media_urls = mediaUrls;
+}
+
 export async function submitReport(input: SubmitReportInput): Promise<SubmitResult> {
   const payload = buildPayload(input);
   const isDemo = await checkDemoMode();
   const online = isDemo ? true : await isOnline();
 
   if (!online) {
-    // Copie le média hors du cache (purgeable) vers un stockage persistant avant la mise en file.
+    // Copie les médias hors du cache (purgeable) vers un stockage persistant avant la mise en file.
     const localImageUri = input.imageUri ? persistQueuedMedia(input.imageUri) : null;
-    await enqueue({ payload, localImageUri, queuedAt: new Date().toISOString() });
+    const localAudioUri = input.audioUri ? persistQueuedMedia(input.audioUri, '.m4a') : null;
+    await enqueue({ payload, localImageUri, localAudioUri, queuedAt: new Date().toISOString() });
     return { ok: true, queued: true };
   }
 
   const report = await createDenonciation(payload);
-
-  if (input.imageUri) {
-    try {
-      const mediaUrl = await uploadDenonciationMedia(input.imageUri, report.id);
-      if (isDemo) {
-        const existing = await AsyncStorage.getItem(DEMO_REPORTS_KEY);
-        const list: DenonciationRow[] = existing ? JSON.parse(existing) : [];
-        const idx = list.findIndex((r) => r.id === report.id);
-        if (idx !== -1) {
-          list[idx].media_url = mediaUrl;
-          await AsyncStorage.setItem(DEMO_REPORTS_KEY, JSON.stringify(list));
-        }
-      } else {
-        await supabase.from('denonciations').update({ media_url: mediaUrl }).eq('id', report.id);
-      }
-      report.media_url = mediaUrl;
-    } catch {
-      // l'échec de l'upload média ne doit pas invalider le signalement
-    }
-  }
-
+  await attachMediaToReport(report, { imageUri: input.imageUri, audioUri: input.audioUri }, isDemo);
   return { ok: true, queued: false, report };
 }
 
@@ -316,11 +378,24 @@ export async function syncPendingReports(): Promise<{ sent: number; remaining: n
     // recréer un doublon — ce qui violerait l'unicité de tracking_number.
     const existing = await findDenonciationByTracking(item.payload.tracking_number);
     const report = existing ?? (await createDenonciation(item.payload));
-    if (item.localImageUri) {
-      const mediaPath = await uploadDenonciationMedia(item.localImageUri, report.id);
-      await supabase.from('denonciations').update({ media_url: mediaPath }).eq('id', report.id);
+
+    const imagePath = item.localImageUri
+      ? await uploadDenonciationMedia(item.localImageUri, report.id)
+      : null;
+    const audioPath = item.localAudioUri
+      ? await uploadDenonciationAudio(item.localAudioUri, report.id)
+      : null;
+
+    const mediaUrls = [imagePath, audioPath].filter((p): p is string => !!p);
+    if (mediaUrls.length > 0) {
+      await supabase
+        .from('denonciations')
+        .update({ media_url: imagePath ?? audioPath, media_urls: mediaUrls })
+        .eq('id', report.id);
     }
-    // Envoi confirmé : on nettoie le fichier persistant (sans effet si déjà absent).
+
+    // Envoi confirmé : on nettoie les fichiers persistants (sans effet si déjà absents).
     removeQueuedMedia(item.localImageUri);
+    removeQueuedMedia(item.localAudioUri);
   });
 }

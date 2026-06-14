@@ -23,6 +23,7 @@ import { notifyLocal } from '../../lib/notifications';
 import { validateDescription, sanitizeText, DESCRIPTION_MAX } from '../../lib/validation';
 import { GraviteLevel } from '../../lib/database.types';
 import { Button } from '../../components/ui/Button';
+import { VoiceRecorder } from '../../components/VoiceRecorder';
 import { colors, spacing, radius, shadows, typography } from '../../theme';
 
 const categories = [
@@ -52,6 +53,7 @@ export default function SignalerScreen() {
   const [gravite, setGravite] = useState<GraviteLevel>('moyenne');
   const [description, setDescription] = useState('');
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [audioUri, setAudioUri] = useState<string | null>(null);
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [locationAddress, setLocationAddress] = useState('');
   const [loadingLocation, setLoadingLocation] = useState(false);
@@ -157,6 +159,7 @@ export default function SignalerScreen() {
         gravite,
         description: cleanDescription,
         imageUri,
+        audioUri,
         latitude: location?.coords.latitude ?? null,
         longitude: location?.coords.longitude ?? null,
         repereLocal: locationAddress || 'Adresse inconnue',
@@ -171,6 +174,7 @@ export default function SignalerScreen() {
 
       setDescription('');
       setImageUri(null);
+      setAudioUri(null);
       router.replace('/(tabs)/suivi');
     } catch (err: any) {
       notify('Échec du signalement', err?.message || "Impossible d'envoyer le signalement.");
@@ -257,6 +261,13 @@ export default function SignalerScreen() {
             </TouchableOpacity>
           </View>
         )}
+
+        <Text style={styles.sectionTitle}>Message Vocal</Text>
+        <VoiceRecorder
+          value={audioUri}
+          onChange={setAudioUri}
+          onError={(message) => notify('Microphone', message)}
+        />
 
         <Text style={styles.sectionTitle}>Localisation</Text>
         <View style={styles.locationContainer}>

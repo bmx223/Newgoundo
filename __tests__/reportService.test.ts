@@ -126,6 +126,33 @@ describe('submitReport (mode démo)', () => {
     }
   });
 
+  it('marque le type « vocale » quand seul un audio est joint', async () => {
+    const result = await submitReport({ ...baseInput, audioUri: 'file:///voix.m4a' });
+
+    expect(result.queued).toBe(false);
+    if (!result.queued) {
+      expect(result.report.type).toBe('vocale');
+      expect(result.report.media_url).toBe('file:///voix.m4a');
+      expect(result.report.media_urls).toEqual(['file:///voix.m4a']);
+    }
+  });
+
+  it('marque le type « combinee » et liste les deux médias quand photo + audio', async () => {
+    const result = await submitReport({
+      ...baseInput,
+      imageUri: 'file:///photo.jpg',
+      audioUri: 'file:///voix.m4a',
+    });
+
+    expect(result.queued).toBe(false);
+    if (!result.queued) {
+      expect(result.report.type).toBe('combinee');
+      // La photo prime comme média principal.
+      expect(result.report.media_url).toBe('file:///photo.jpg');
+      expect(result.report.media_urls).toEqual(['file:///photo.jpg', 'file:///voix.m4a']);
+    }
+  });
+
   it('persiste le signalement soumis', async () => {
     await submitReport(baseInput);
     const list = await fetchDenonciations('user-1');

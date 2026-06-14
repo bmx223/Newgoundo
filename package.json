@@ -23,7 +23,7 @@
     "@react-navigation/native": "^7.2.4",
     "@supabase/supabase-js": "^2.106.0",
     "expo": "~54.0.33",
-    "expo-av": "~16.0.8",
+    "expo-audio": "~1.1.1",
     "expo-constants": "~18.0.13",
     "expo-file-system": "~19.0.22",
     "expo-image-manipulator": "~14.0.8",
