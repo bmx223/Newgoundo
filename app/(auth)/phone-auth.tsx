@@ -17,11 +17,13 @@ import { supabase } from '../../lib/supabase';
 import { upsertProfile } from '../../lib/reportService';
 import { registerForPushNotificationsAsync } from '../../lib/notifications';
 import { validatePhone, validateOtp, normalizePhone } from '../../lib/validation';
+import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/Button';
 import { colors, spacing, radius, typography } from '../../theme';
 
 export default function PhoneAuthScreen() {
   const router = useRouter();
+  const { refresh } = useAuth();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -72,6 +74,7 @@ export default function PhoneAuthScreen() {
         await upsertProfile({ id: u.id, phone_number: u.phone || normalizePhone(phone), push_token: pushToken });
       }
       await AsyncStorage.removeItem('is_demo_mode');
+      await refresh();
       router.replace('/(tabs)');
     } catch (err: any) {
       setError(err.message || 'Code incorrect ou expiré.');
@@ -82,6 +85,7 @@ export default function PhoneAuthScreen() {
 
   const handleDemoMode = async () => {
     await AsyncStorage.setItem('is_demo_mode', 'true');
+    await refresh();
     router.replace('/(tabs)');
   };
 

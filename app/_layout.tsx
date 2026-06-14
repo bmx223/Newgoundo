@@ -1,9 +1,43 @@
 import { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import { syncPendingReports } from '../lib/reportService';
+import { AuthProvider, useAuth } from '../hooks/useAuth';
+
+/**
+ * Garde de navigation : maintient l'utilisateur du bon côté de l'authentification.
+ * Réagit à l'expiration / perte de session (via le contexte) pour renvoyer
+ * proprement vers l'écran d'accueil de connexion.
+ */
+function RootNavigator() {
+  const router = useRouter();
+  const segments = useSegments();
+  const { loading, isAuthenticated } = useAuth();
+
+  useEffect(() => {
+    if (loading) return;
+    const inAuthGroup = segments[0] === '(auth)';
+    const onSplash = (segments as string[]).length === 0; // route racine `index`
+
+    if (!isAuthenticated && !inAuthGroup) {
+      router.replace('/(auth)/welcome');
+    } else if (isAuthenticated && (inAuthGroup || onSplash)) {
+      router.replace('/(tabs)');
+    }
+  }, [loading, isAuthenticated, segments, router]);
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen name="(auth)" />
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="denonciation/[id]" />
+      <Stack.Screen name="confirmation" />
+    </Stack>
+  );
+}
 
 export default function RootLayout() {
   // Synchronisation automatique des signalements hors-ligne au retour du réseau.
@@ -19,13 +53,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="denonciation/[id]" />
-        <Stack.Screen name="confirmation" />
-      </Stack>
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

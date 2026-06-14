@@ -1,22 +1,11 @@
-import { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
-import { useAuth } from '../hooks/useAuth';
 import { colors } from '../theme';
 
 /**
- * Point d'entrée : redirige selon l'état d'authentification.
- * Empêche l'accès direct aux onglets sans session (auth gating).
+ * Splash d'amorçage. La redirection selon l'état d'authentification est
+ * pilotée par le garde de navigation racine (RootNavigator dans _layout).
  */
 export default function Index() {
-  const router = useRouter();
-  const { loading, isAuthenticated } = useAuth();
-
-  useEffect(() => {
-    if (loading) return;
-    router.replace(isAuthenticated ? '/(tabs)' : '/(auth)/welcome');
-  }, [loading, isAuthenticated, router]);
-
   return (
     <View style={styles.container}>
       <ActivityIndicator size="large" color={colors.primary} />
