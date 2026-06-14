@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Platform }
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../hooks/useAuth';
+import { useTranslation, SUPPORTED_LOCALES } from '../../lib/i18n';
 import { fetchDenonciations } from '../../lib/reportService';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -11,7 +12,22 @@ import { colors, spacing, radius, typography } from '../../theme';
 export default function ProfilScreen() {
   const router = useRouter();
   const { isDemo, user, signOut } = useAuth();
+  const { t, locale, setLocale } = useTranslation();
   const [reportCount, setReportCount] = useState<number | null>(null);
+
+  const currentLanguage = SUPPORTED_LOCALES.find((l) => l.code === locale)?.label ?? 'Français';
+
+  const chooseLanguage = () => {
+    if (Platform.OS === 'web') {
+      const next = locale === 'fr' ? 'bm' : 'fr';
+      setLocale(next);
+      return;
+    }
+    Alert.alert(t('profile.chooseLanguage'), undefined, [
+      ...SUPPORTED_LOCALES.map((l) => ({ text: l.label, onPress: () => setLocale(l.code) })),
+      { text: t('common.cancel'), style: 'cancel' as const },
+    ]);
+  };
 
   const displayName = isDemo
     ? 'Citoyen (Démo)'
@@ -71,11 +87,11 @@ export default function ProfilScreen() {
           </Card>
         </View>
 
-        <Text style={styles.sectionTitle}>Paramètres</Text>
+        <Text style={styles.sectionTitle}>{t('profile.settings')}</Text>
         <Card padded={false}>
           <Row label="🗂️  Mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
           <Divider />
-          <Row label="🌍  Langue : Français" onPress={() => Alert.alert('Bientôt', 'Bambara & Anglais arrivent en V2.')} />
+          <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
           <Divider />
           <Row label="🔔  Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
         </Card>

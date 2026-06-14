@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, SafeAreaView } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useTranslation } from '../../lib/i18n';
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -14,7 +16,7 @@ export default function WelcomeScreen() {
             <Text style={styles.logoText}>G</Text>
           </View>
           <Text style={styles.brandName}>GOUNDO</Text>
-          <Text style={styles.tagline}>Sécurité & Signalement en temps réel</Text>
+          <Text style={styles.tagline}>{t('welcome.tagline')}</Text>
         </View>
 
         {/* Feature Cards Section */}
@@ -22,24 +24,24 @@ export default function WelcomeScreen() {
           <View style={styles.featureCard}>
             <Text style={styles.featureEmoji}>🚨</Text>
             <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Signaler une Urgence</Text>
-              <Text style={styles.featureDesc}>Envoyez des alertes instantanées avec votre position exacte.</Text>
+              <Text style={styles.featureTitle}>{t('welcome.feature.report.title')}</Text>
+              <Text style={styles.featureDesc}>{t('welcome.feature.report.desc')}</Text>
             </View>
           </View>
 
           <View style={styles.featureCard}>
             <Text style={styles.featureEmoji}>📍</Text>
             <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Suivi en Temps Réel</Text>
-              <Text style={styles.featureDesc}>Suivez l'état de vos demandes et la position des secours.</Text>
+              <Text style={styles.featureTitle}>{t('welcome.feature.track.title')}</Text>
+              <Text style={styles.featureDesc}>{t('welcome.feature.track.desc')}</Text>
             </View>
           </View>
 
           <View style={styles.featureCard}>
             <Text style={styles.featureEmoji}>💬</Text>
             <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>Actualités & Conseils</Text>
-              <Text style={styles.featureDesc}>Restez informé des consignes de sécurité autour de vous.</Text>
+              <Text style={styles.featureTitle}>{t('welcome.feature.news.title')}</Text>
+              <Text style={styles.featureDesc}>{t('welcome.feature.news.desc')}</Text>
             </View>
           </View>
         </View>
@@ -51,7 +53,7 @@ export default function WelcomeScreen() {
             activeOpacity={0.9}
             onPress={() => router.push('/(auth)/phone-auth')}
           >
-            <Text style={styles.buttonText}>Commencer</Text>
+            <Text style={styles.buttonText}>{t('welcome.cta')}</Text>
           </TouchableOpacity>
         </View>
       </View>

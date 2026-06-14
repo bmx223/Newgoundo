@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import { syncPendingReports } from '../lib/reportService';
 import { AuthProvider, useAuth } from '../hooks/useAuth';
+import { LocaleProvider } from '../lib/i18n';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 
 /** Capté par expo-router : affiche un écran de repli en cas d'erreur de rendu. */
@@ -57,9 +58,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
+      <LocaleProvider>
+        <AuthProvider>
+          <RootNavigator />
+        </AuthProvider>
+      </LocaleProvider>
     </SafeAreaProvider>
   );
 }
