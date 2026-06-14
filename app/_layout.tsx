@@ -5,6 +5,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import { syncPendingReports } from '../lib/reportService';
 import { AuthProvider, useAuth } from '../hooks/useAuth';
+import { AppErrorBoundary } from '../components/AppErrorBoundary';
+
+/** Capté par expo-router : affiche un écran de repli en cas d'erreur de rendu. */
+export { AppErrorBoundary as ErrorBoundary };
 
 /**
  * Garde de navigation : maintient l'utilisateur du bon côté de l'authentification.
