@@ -120,6 +120,8 @@ export default function ProfilScreen() {
           <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
           <Divider />
           <Row label="🔔  Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
+          <Divider />
+          <Row label="ℹ️  À propos & mentions légales" onPress={() => router.push('/legal')} />
         </Card>
 
         <Button
