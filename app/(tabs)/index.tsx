@@ -3,6 +3,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Image,
   ScrollView,
   TouchableOpacity,
   Linking,
@@ -148,7 +149,12 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Ouvrir mon profil"
           >
-            <Text style={styles.profileEmoji}>👤</Text>
+            <Image
+              source={require('../../assets/mali-emblem.png')}
+              style={styles.profileEmblem}
+              resizeMode="contain"
+              accessibilityLabel="Emblème de la République du Mali"
+            />
           </TouchableOpacity>
         </View>
 
@@ -202,6 +208,11 @@ export default function HomeScreen() {
         </View>
 
         {renderRecentReports()}
+
+        <View style={styles.devise}>
+          <Text style={styles.deviseText}>Un Peuple — Un But — Une Foi</Text>
+          <Text style={styles.deviseSub}>République du Mali 🇲🇱</Text>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -221,16 +232,14 @@ const styles = StyleSheet.create({
   welcomeText: { ...typography.caption },
   userName: { ...typography.h2 },
   profileBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  profileEmoji: { fontSize: 20 },
+  profileEmblem: { width: 46, height: 46 },
   offlineBanner: {
     backgroundColor: colors.warningLight,
     marginHorizontal: spacing.xl,
@@ -281,4 +290,7 @@ const styles = StyleSheet.create({
   emptyDesc: { ...typography.caption, textAlign: 'center', marginBottom: spacing.xl },
   emptyButton: { backgroundColor: colors.primary, paddingHorizontal: spacing.xl, paddingVertical: spacing.md, borderRadius: radius.xl },
   emptyButtonText: { color: colors.white, fontSize: 14, fontWeight: '700' },
+  devise: { alignItems: 'center', marginTop: spacing.xxxl, paddingHorizontal: spacing.xl },
+  deviseText: { fontSize: 14, fontWeight: '800', color: colors.primary, letterSpacing: 0.5, textAlign: 'center' },
+  deviseSub: { ...typography.caption, marginTop: 4 },
 });
