@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SosButton } from '../../components/SosButton';
 import { useTranslation } from '../../lib/i18n';
 import { colors } from '../../theme';
@@ -10,6 +11,7 @@ function TabIcon({ emoji, color }: { emoji: string; color: string }) {
 
 export default function TabLayout() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
     <Tabs
@@ -17,7 +19,10 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textFaint,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: [
+          styles.tabBar,
+          { height: 64 + insets.bottom, paddingBottom: insets.bottom + 8 },
+        ],
         tabBarLabelStyle: styles.tabBarLabel,
       }}
     >
@@ -42,7 +47,7 @@ export default function TabLayout() {
         options={{ title: t('tabs.profile'), tabBarIcon: ({ color }) => <TabIcon emoji="👤" color={color} /> }}
       />
     </Tabs>
-      <SosButton />
+      <SosButton bottom={insets.bottom + 78} />
     </View>
   );
 }
@@ -53,8 +58,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    height: 64,
-    paddingBottom: 10,
+    // hauteur et padding bas calculés dynamiquement (safe-area Android/iOS)
     paddingTop: 8,
   },
   tabBarLabel: { fontSize: 11, fontWeight: '600' },
