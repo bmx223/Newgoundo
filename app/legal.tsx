@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
-import { colors, spacing, radius, shadows, typography } from '../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../theme';
 
 const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL || '';
 const TERMS_URL = process.env.EXPO_PUBLIC_TERMS_URL || '';
@@ -32,6 +32,8 @@ const DATA_ITEMS = [
 
 export default function LegalScreen() {
   const router = useRouter();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -108,6 +110,8 @@ export default function LegalScreen() {
 }
 
 function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   return (
     <Pressable style={styles.linkRow} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
       <Text style={styles.linkLabel}>{label}</Text>
@@ -116,7 +120,7 @@ function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',

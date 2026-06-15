@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { fetchActualites, ActualiteRow } from '../../lib/reportService';
-import { colors } from '../../theme';
+import { useTheme, Palette } from '../../theme';
 
 export default function ActualitesScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [news, setNews] = useState<ActualiteRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -94,10 +96,10 @@ export default function ActualitesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FAF9F6',
+    backgroundColor: colors.background,
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -106,7 +108,7 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: {
     fontSize: 14,
-    color: '#6B7280',
+    color: colors.textMuted,
     marginBottom: 20,
     marginHorizontal: 4,
     fontWeight: '500',
@@ -117,21 +119,21 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: '#6B7280',
+    color: colors.textMuted,
     fontSize: 14,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     marginBottom: 16,
-    shadowColor: '#000',
+    shadowColor: colors.black,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.03,
     shadowRadius: 10,
     elevation: 2,
     borderWidth: 1,
-    borderColor: '#F3F4F6',
+    borderColor: colors.border,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -151,7 +153,7 @@ const styles = StyleSheet.create({
   },
   dateText: {
     fontSize: 12,
-    color: '#9CA3AF',
+    color: colors.textFaint,
   },
   bodyRow: {
     flexDirection: 'row',
@@ -163,13 +165,13 @@ const styles = StyleSheet.create({
   titleText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1F2937',
+    color: colors.text,
     marginBottom: 6,
     lineHeight: 22,
   },
   excerptText: {
     fontSize: 13,
-    color: '#4B5563',
+    color: colors.textMuted,
     lineHeight: 18,
   },
   emojiContainer: {
@@ -179,7 +181,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#F3F4F6',
+    borderColor: colors.border,
   },
   emojiText: {
     fontSize: 28,
@@ -187,7 +189,7 @@ const styles = StyleSheet.create({
   cardFooter: {
     marginTop: 16,
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    borderTopColor: colors.border,
     paddingTop: 12,
     alignItems: 'flex-end',
   },

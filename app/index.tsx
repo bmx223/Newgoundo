@@ -1,23 +1,19 @@
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { colors } from '../theme';
+import { useTheme } from '../theme';
 
 /**
  * Splash d'amorçage. La redirection selon l'état d'authentification est
  * pilotée par le garde de navigation racine (RootNavigator dans _layout).
  */
 export default function Index() {
+  const { colors } = useTheme();
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ActivityIndicator size="large" color={colors.primary} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

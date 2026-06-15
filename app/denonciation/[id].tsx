@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -20,7 +20,7 @@ import {
 } from '../../lib/reportService';
 import { TrackingBadge, TrackingStatus } from '../../components/TrackingBadge';
 import { getCategory, getGravite } from '../../lib/categories';
-import { colors, spacing, radius, shadows, typography } from '../../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 const AUDIO_EXT = /\.(m4a|aac|mp3|wav|caf)(\?|$)/i;
 const isAudio = (uri: string) => AUDIO_EXT.test(uri) || uri.includes('-audio-');
@@ -55,6 +55,8 @@ function formatTime(ms: number) {
 
 export default function DenonciationDetailScreen() {
   const router = useRouter();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [report, setReport] = useState<DenonciationRow | null>(null);
@@ -205,6 +207,8 @@ export default function DenonciationDetailScreen() {
 
 /** Lecteur audio pour le message vocal du signalement. */
 function AudioPlayback({ url }: { url: string }) {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const player = useAudioPlayer(url);
   const status = useAudioPlayerStatus(player);
 
@@ -236,7 +240,7 @@ function AudioPlayback({ url }: { url: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',

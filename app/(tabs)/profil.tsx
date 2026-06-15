@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -7,15 +7,36 @@ import { useTranslation, SUPPORTED_LOCALES } from '../../lib/i18n';
 import { fetchDenonciations, deleteAccount } from '../../lib/reportService';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { colors, spacing, radius, typography } from '../../theme';
+import { spacing, radius, useTheme, Palette, Typography, ThemeMode } from '../../theme';
+
+const THEME_LABELS: Record<ThemeMode, string> = {
+  auto: 'Automatique',
+  light: 'Clair',
+  dark: 'Sombre',
+};
 
 export default function ProfilScreen() {
   const router = useRouter();
   const { isDemo, user, signOut } = useAuth();
   const { t, locale, setLocale } = useTranslation();
+  const { colors, typography, mode, setMode } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const [reportCount, setReportCount] = useState<number | null>(null);
 
   const currentLanguage = SUPPORTED_LOCALES.find((l) => l.code === locale)?.label ?? 'Français';
+
+  const chooseTheme = () => {
+    if (Platform.OS === 'web') {
+      setMode(mode === 'auto' ? 'light' : mode === 'light' ? 'dark' : 'auto');
+      return;
+    }
+    Alert.alert('Thème', undefined, [
+      { text: THEME_LABELS.auto, onPress: () => setMode('auto') },
+      { text: THEME_LABELS.light, onPress: () => setMode('light') },
+      { text: THEME_LABELS.dark, onPress: () => setMode('dark') },
+      { text: t('common.cancel'), style: 'cancel' as const },
+    ]);
+  };
 
   const chooseLanguage = () => {
     if (Platform.OS === 'web') {
@@ -119,6 +140,8 @@ export default function ProfilScreen() {
           <Divider />
           <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
           <Divider />
+          <Row label={`🌗  Thème : ${THEME_LABELS[mode]}`} onPress={chooseTheme} />
+          <Divider />
           <Row label="🔔  Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
           <Divider />
           <Row label="ℹ️  À propos & mentions légales" onPress={() => router.push('/legal')} />
@@ -146,16 +169,24 @@ export default function ProfilScreen() {
   );
 }
 
-const Row = ({ label, onPress }: { label: string; onPress: () => void }) => (
-  <TouchableOpacity style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-    <Text style={styles.rowLabel}>{label}</Text>
-    <Text style={styles.rowChevron}>›</Text>
-  </TouchableOpacity>
-);
+const Row = ({ label, onPress }: { label: string; onPress: () => void }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <TouchableOpacity style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowChevron}>›</Text>
+    </TouchableOpacity>
+  );
+};
 
-const Divider = () => <View style={styles.divider} />;
+const Divider = () => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return <View style={styles.divider} />;
+};
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.xl, paddingBottom: 40 },
   header: { alignItems: 'center', marginVertical: spacing.xl },

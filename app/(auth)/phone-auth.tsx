@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -19,11 +19,13 @@ import { registerForPushNotificationsAsync } from '../../lib/notifications';
 import { validatePhone, validateOtp, normalizePhone } from '../../lib/validation';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui/Button';
-import { colors, spacing, radius, typography } from '../../theme';
+import { spacing, radius, useTheme, Palette, Typography } from '../../theme';
 
 export default function PhoneAuthScreen() {
   const router = useRouter();
   const { refresh } = useAuth();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -161,7 +163,7 @@ export default function PhoneAuthScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scrollContent: { flexGrow: 1, paddingHorizontal: spacing.xxl, paddingBottom: 40 },
   header: { paddingVertical: spacing.lg },

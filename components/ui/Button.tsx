@@ -7,7 +7,7 @@ import {
   ViewStyle,
   TextStyle,
 } from 'react-native';
-import { colors, radius, shadows } from '../../theme';
+import { radius, shadows, useTheme, Palette } from '../../theme';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 type Size = 'md' | 'lg';
@@ -23,19 +23,19 @@ interface ButtonProps {
   accessibilityHint?: string;
 }
 
-const bg: Record<Variant, string> = {
-  primary: colors.primary,
-  secondary: colors.secondary,
-  danger: colors.danger,
+const bgFor = (c: Palette): Record<Variant, string> => ({
+  primary: c.primary,
+  secondary: c.secondary,
+  danger: c.danger,
   ghost: 'transparent',
-};
+});
 
-const fg: Record<Variant, string> = {
-  primary: colors.white,
-  secondary: colors.white,
-  danger: colors.white,
-  ghost: colors.primary,
-};
+const fgFor = (c: Palette): Record<Variant, string> => ({
+  primary: c.white,
+  secondary: c.white,
+  danger: c.white,
+  ghost: c.primary,
+});
 
 export const Button: React.FC<ButtonProps> = ({
   label,
@@ -47,6 +47,9 @@ export const Button: React.FC<ButtonProps> = ({
   style,
   accessibilityHint,
 }) => {
+  const { colors } = useTheme();
+  const bg = bgFor(colors);
+  const fg = fgFor(colors);
   const isDisabled = disabled || loading;
   return (
     <Pressable
@@ -61,7 +64,7 @@ export const Button: React.FC<ButtonProps> = ({
         size === 'lg' ? styles.lg : styles.md,
         { backgroundColor: bg[variant] },
         variant !== 'ghost' && shadows.sm,
-        variant === 'ghost' && styles.ghost,
+        variant === 'ghost' && { borderWidth: 1.5, borderColor: colors.primary },
         pressed && !isDisabled && styles.pressed,
         isDisabled && styles.disabled,
         style,
@@ -85,7 +88,6 @@ const styles = StyleSheet.create({
   },
   md: { height: 48, paddingHorizontal: 20 },
   lg: { height: 56, paddingHorizontal: 24 },
-  ghost: { borderWidth: 1.5, borderColor: colors.primary },
   pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.5 },
   label: { fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },

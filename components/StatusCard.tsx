@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { TrackingBadge, TrackingStatus } from './TrackingBadge';
+import { radius, shadows, spacing, useTheme } from '../theme';
 
 interface StatusCardProps {
   title: string;
@@ -10,36 +11,29 @@ interface StatusCardProps {
   onPress?: () => void;
 }
 
-export const StatusCard: React.FC<StatusCardProps> = ({
-  title,
-  description,
-  date,
-  status,
-  onPress,
-}) => {
+export const StatusCard: React.FC<StatusCardProps> = ({ title, description, date, status, onPress }) => {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
       activeOpacity={0.85}
       onPress={onPress}
       disabled={!onPress}
-      style={styles.card}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       <View style={styles.header}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
           {title}
         </Text>
         <TrackingBadge status={status} />
       </View>
-      
-      <Text style={styles.description} numberOfLines={2}>
+
+      <Text style={[styles.description, { color: colors.textMuted }]} numberOfLines={2}>
         {description}
       </Text>
-      
-      <View style={styles.footer}>
-        <Text style={styles.date}>{date}</Text>
-        {onPress && (
-          <Text style={styles.actionText}>Détails →</Text>
-        )}
+
+      <View style={[styles.footer, { borderTopColor: colors.border }]}>
+        <Text style={[styles.date, { color: colors.textFaint }]}>{date}</Text>
+        {onPress && <Text style={[styles.actionText, { color: colors.primary }]}>Détails →</Text>}
       </View>
     </TouchableOpacity>
   );
@@ -47,53 +41,28 @@ export const StatusCard: React.FC<StatusCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginVertical: 8,
-    marginHorizontal: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginVertical: spacing.sm,
+    marginHorizontal: spacing.lg,
     borderWidth: 1,
-    borderColor: '#F3F4F6',
+    ...shadows.sm,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: spacing.sm,
   },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1F2937',
-    flex: 1,
-    marginRight: 8,
-  },
-  description: {
-    fontSize: 14,
-    color: '#4B5563',
-    lineHeight: 20,
-    marginBottom: 12,
-  },
+  title: { fontSize: 16, fontWeight: '700', flex: 1, marginRight: spacing.sm },
+  description: { fontSize: 14, lineHeight: 20, marginBottom: spacing.md },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-    paddingTop: 12,
+    paddingTop: spacing.md,
   },
-  date: {
-    fontSize: 12,
-    color: '#9CA3AF',
-  },
-  actionText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#0B6E5F', // Teal
-  },
+  date: { fontSize: 12 },
+  actionText: { fontSize: 12, fontWeight: '600' },
 });

@@ -7,6 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { syncPendingReports } from '../lib/reportService';
 import { AuthProvider, useAuth } from '../hooks/useAuth';
 import { LocaleProvider } from '../lib/i18n';
+import { ThemeProvider, useTheme } from '../theme';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 
 /** Capté par expo-router : affiche un écran de repli en cas d'erreur de rendu. */
@@ -21,6 +22,7 @@ function RootNavigator() {
   const router = useRouter();
   const segments = useSegments();
   const { loading, isAuthenticated } = useAuth();
+  const { scheme, colors } = useTheme();
 
   useEffect(() => {
     if (loading) return;
@@ -44,15 +46,20 @@ function RootNavigator() {
   }, [router]);
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="denonciation/[id]" />
-      <Stack.Screen name="actualite/[id]" />
-      <Stack.Screen name="confirmation" />
-      <Stack.Screen name="legal" />
-    </Stack>
+    <>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="denonciation/[id]" />
+        <Stack.Screen name="actualite/[id]" />
+        <Stack.Screen name="confirmation" />
+        <Stack.Screen name="legal" />
+      </Stack>
+    </>
   );
 }
 
@@ -69,12 +76,13 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <LocaleProvider>
-        <AuthProvider>
-          <RootNavigator />
-        </AuthProvider>
-      </LocaleProvider>
+      <ThemeProvider>
+        <LocaleProvider>
+          <AuthProvider>
+            <RootNavigator />
+          </AuthProvider>
+        </LocaleProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SosButton } from '../../components/SosButton';
 import { useTranslation } from '../../lib/i18n';
-import { colors } from '../../theme';
+import { useTheme } from '../../theme';
 
 function TabIcon({ emoji, color }: { emoji: string; color: string }) {
   return <Text style={{ fontSize: 20, color }}>{emoji}</Text>;
@@ -11,6 +11,7 @@ function TabIcon({ emoji, color }: { emoji: string; color: string }) {
 
 export default function TabLayout() {
   const { t } = useTranslation();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
@@ -21,7 +22,12 @@ export default function TabLayout() {
         tabBarInactiveTintColor: colors.textFaint,
         tabBarStyle: [
           styles.tabBar,
-          { height: 64 + insets.bottom, paddingBottom: insets.bottom + 8 },
+          {
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+            height: 64 + insets.bottom,
+            paddingBottom: insets.bottom + 8,
+          },
         ],
         tabBarLabelStyle: styles.tabBarLabel,
       }}
@@ -53,10 +59,8 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   tabBar: {
-    backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
-    // hauteur et padding bas calculés dynamiquement (safe-area Android/iOS)
+    // couleurs (surface/bordure) et hauteur/padding bas appliqués dynamiquement
     paddingTop: 8,
   },
   tabBarLabel: { fontSize: 11, fontWeight: '600' },

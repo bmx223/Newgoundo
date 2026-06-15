@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -19,7 +19,7 @@ import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
 import { queueLength } from '../../lib/offlineQueue';
 import { useAuth } from '../../hooks/useAuth';
-import { colors, spacing, radius, shadows, typography } from '../../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 interface RecentReport extends DenonciationRow {
   title: string;
@@ -44,6 +44,8 @@ const formatDate = (isoDate: string) => {
 export default function HomeScreen() {
   const router = useRouter();
   const { isDemo, user } = useAuth();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const urgenceTel = process.env.EXPO_PUBLIC_URGENCE_TEL || '+22380000000';
 
   const [recentReports, setRecentReports] = useState<RecentReport[]>([]);
@@ -196,7 +198,7 @@ export default function HomeScreen() {
           </TouchableOpacity>
           <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.warningLight }]} onPress={() => router.push('/(tabs)/actualites')}>
             <Text style={styles.gridEmoji}>💬</Text>
-            <Text style={[styles.gridLabel, { color: '#92400E' }]}>Actualités</Text>
+            <Text style={[styles.gridLabel, { color: colors.warningDark }]}>Actualités</Text>
           </TouchableOpacity>
         </View>
 
@@ -218,7 +220,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scrollContent: { paddingBottom: 40 },
   header: {
@@ -249,7 +251,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
   },
-  offlineText: { color: '#92400E', fontSize: 13, fontWeight: '600', textAlign: 'center' },
+  offlineText: { color: colors.warningDark, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   sosCard: {
     backgroundColor: colors.primary,
     borderRadius: radius.xxl,

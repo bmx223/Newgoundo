@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { Button } from '../components/ui/Button';
-import { colors, spacing, radius, shadows, typography } from '../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../theme';
 
 export default function ConfirmationScreen() {
   const router = useRouter();
   const { tracking, queued } = useLocalSearchParams<{ tracking: string; queued: string }>();
   const isQueued = queued === '1';
   const [copied, setCopied] = useState(false);
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
 
   const copyTracking = async () => {
     if (!tracking) return;
@@ -70,7 +72,7 @@ export default function ConfirmationScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background, justifyContent: 'space-between' },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xxl },
   iconCircle: {

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { fetchActualiteById, ActualiteRow } from '../../lib/reportService';
-import { colors, spacing, radius, shadows, typography } from '../../theme';
+import { colors, spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 const TYPE_META: Record<string, { label: string; emoji: string; color: string }> = {
   annonce: { label: 'Annonce', emoji: '📰', color: colors.info },
@@ -18,6 +18,8 @@ function formatDate(iso: string | null) {
 
 export default function ActualiteDetailScreen() {
   const router = useRouter();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const { id } = useLocalSearchParams<{ id: string }>();
   const [item, setItem] = useState<ActualiteRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -95,7 +97,7 @@ export default function ActualiteDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',

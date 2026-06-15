@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   useAudioRecorder,
@@ -9,7 +9,7 @@ import {
   setAudioModeAsync,
   requestRecordingPermissionsAsync,
 } from 'expo-audio';
-import { colors, radius, spacing, shadows } from '../theme';
+import { radius, spacing, shadows, useTheme, Palette } from '../theme';
 
 const DEFAULT_MAX_DURATION_SEC = 90;
 
@@ -44,6 +44,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   maxDurationSec = DEFAULT_MAX_DURATION_SEC,
   onError,
 }) => {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const state = useAudioRecorderState(recorder, 250);
   const finalizingRef = useRef(false);
@@ -140,6 +142,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 
 /** Lecture du message enregistré avant envoi. */
 function RecordedView({ uri, onDelete }: { uri: string; onDelete: () => void }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const player = useAudioPlayer(uri);
   const status = useAudioPlayerStatus(player);
 
@@ -183,7 +187,7 @@ function RecordedView({ uri, onDelete }: { uri: string; onDelete: () => void }) 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   startBtn: {
     flexDirection: 'row',
     alignItems: 'center',

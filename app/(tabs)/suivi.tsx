@@ -6,7 +6,7 @@ import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
 import { useAuth } from '../../hooks/useAuth';
-import { colors, spacing, typography } from '../../theme';
+import { spacing, useTheme, Palette, Typography } from '../../theme';
 
 type Filter = 'all' | 'active' | 'completed';
 
@@ -35,6 +35,8 @@ const formatDate = (iso: string | null) =>
 export default function SuiviScreen() {
   const router = useRouter();
   const { isDemo, user } = useAuth();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const [filter, setFilter] = useState<Filter>('all');
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,7 +140,7 @@ export default function SuiviScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   filterBar: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -25,7 +25,7 @@ import { GraviteLevel } from '../../lib/database.types';
 import { Button } from '../../components/ui/Button';
 import { VoiceRecorder } from '../../components/VoiceRecorder';
 import { CATEGORIES as categories, GRAVITES as gravites } from '../../lib/categories';
-import { colors, spacing, radius, shadows, typography } from '../../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 function notify(title: string, message: string) {
   if (Platform.OS === 'web') alert(`${title}\n${message}`);
@@ -34,6 +34,8 @@ function notify(title: string, message: string) {
 
 export default function SignalerScreen() {
   const router = useRouter();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const [selectedCategory, setSelectedCategory] = useState('fire');
   const [gravite, setGravite] = useState<GraviteLevel>('moyenne');
   const [description, setDescription] = useState('');
@@ -290,7 +292,7 @@ export default function SignalerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scrollContent: { paddingBottom: 40, paddingTop: spacing.md },
   sectionTitle: {
