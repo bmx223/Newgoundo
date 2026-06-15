@@ -37,6 +37,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# PR helper (local seulement)
+PR_BODY.md
+
 # generated native folders
 /ios
 /android
