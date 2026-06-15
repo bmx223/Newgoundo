@@ -8,6 +8,7 @@ import { syncPendingReports } from '../lib/reportService';
 import { AuthProvider, useAuth } from '../hooks/useAuth';
 import { LocaleProvider } from '../lib/i18n';
 import { ThemeProvider, useTheme } from '../theme';
+import { EmergencyProvider } from '../components/EmergencyProvider';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 
 /** Capté par expo-router : affiche un écran de repli en cas d'erreur de rendu. */
@@ -77,11 +78,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <LocaleProvider>
-          <AuthProvider>
-            <RootNavigator />
-          </AuthProvider>
-        </LocaleProvider>
+        <EmergencyProvider>
+          <LocaleProvider>
+            <AuthProvider>
+              <RootNavigator />
+            </AuthProvider>
+          </LocaleProvider>
+        </EmergencyProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

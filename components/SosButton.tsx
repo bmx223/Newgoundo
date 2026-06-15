@@ -1,15 +1,16 @@
 import React from 'react';
-import { Linking, Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { shadows, useTheme } from '../theme';
-
-const URGENCE_TEL = process.env.EXPO_PUBLIC_URGENCE_TEL || '+22380000000';
+import { useEmergency } from './EmergencyProvider';
 
 /**
  * Bouton d'appel d'urgence flottant, présent au-dessus de la barre d'onglets
  * sur tous les écrans : en situation d'urgence, l'accès ne doit jamais se chercher.
+ * Ouvre le menu des numéros d'urgence officiels.
  */
 export function SosButton({ bottom = 78 }: { bottom?: number }) {
   const { colors } = useTheme();
+  const { open } = useEmergency();
   return (
     <Pressable
       style={({ pressed }) => [
@@ -17,10 +18,10 @@ export function SosButton({ bottom = 78 }: { bottom?: number }) {
         { bottom, backgroundColor: colors.danger },
         pressed && styles.pressed,
       ]}
-      onPress={() => Linking.openURL(`tel:${URGENCE_TEL}`)}
+      onPress={open}
       accessibilityRole="button"
-      accessibilityLabel="Appeler le numéro d'urgence SOS"
-      accessibilityHint="Lance un appel téléphonique vers la ligne d'urgence"
+      accessibilityLabel="Ouvrir les numéros d'urgence SOS"
+      accessibilityHint="Affiche la liste des services d'urgence à appeler"
       hitSlop={8}
     >
       <Text style={styles.icon}>📞</Text>

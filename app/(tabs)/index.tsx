@@ -6,7 +6,6 @@ import {
   Image,
   ScrollView,
   TouchableOpacity,
-  Linking,
   ActivityIndicator,
   RefreshControl,
   Animated,
@@ -19,6 +18,7 @@ import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
 import { queueLength } from '../../lib/offlineQueue';
 import { useAuth } from '../../hooks/useAuth';
+import { useEmergency } from '../../components/EmergencyProvider';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 interface RecentReport extends DenonciationRow {
@@ -46,7 +46,7 @@ export default function HomeScreen() {
   const { isDemo, user } = useAuth();
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
-  const urgenceTel = process.env.EXPO_PUBLIC_URGENCE_TEL || '+22380000000';
+  const { open: openEmergency } = useEmergency();
 
   const [recentReports, setRecentReports] = useState<RecentReport[]>([]);
   const [pending, setPending] = useState(0);
@@ -177,9 +177,9 @@ export default function HomeScreen() {
             <TouchableOpacity
               style={styles.sosButton}
               activeOpacity={0.9}
-              onPress={() => Linking.openURL(`tel:${urgenceTel}`)}
+              onPress={openEmergency}
               accessibilityRole="button"
-              accessibilityLabel="Appeler le numéro d'urgence"
+              accessibilityLabel="Ouvrir les numéros d'urgence"
             >
               <Text style={styles.sosButtonText}>📞 APPELER SOS</Text>
             </TouchableOpacity>
