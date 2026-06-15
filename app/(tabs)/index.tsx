@@ -236,10 +236,12 @@ const styles = StyleSheet.create({
     height: 46,
     borderRadius: 23,
     overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  profileEmblem: { width: 46, height: 46 },
+  profileEmblem: { width: 42, height: 42 },
   offlineBanner: {
     backgroundColor: colors.warningLight,
     marginHorizontal: spacing.xl,
