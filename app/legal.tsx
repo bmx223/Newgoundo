@@ -3,12 +3,12 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
+import { useEmergency } from '../components/EmergencyProvider';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../theme';
 
 const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL || '';
 const TERMS_URL = process.env.EXPO_PUBLIC_TERMS_URL || '';
 const SUPPORT_EMAIL = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || 'support@goundo.ml';
-const URGENCE_TEL = process.env.EXPO_PUBLIC_URGENCE_TEL || '+22380000000';
 
 const version = Constants.expoConfig?.version ?? '1.0.0';
 
@@ -33,6 +33,7 @@ const DATA_ITEMS = [
 export default function LegalScreen() {
   const router = useRouter();
   const { colors, typography } = useTheme();
+  const { open: openEmergency } = useEmergency();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
 
   return (
@@ -71,11 +72,11 @@ export default function LegalScreen() {
           </Text>
           <Pressable
             style={styles.warningBtn}
-            onPress={() => Linking.openURL(`tel:${URGENCE_TEL}`)}
+            onPress={openEmergency}
             accessibilityRole="button"
-            accessibilityLabel="Appeler le numéro d'urgence"
+            accessibilityLabel="Ouvrir les numéros d'urgence"
           >
-            <Text style={styles.warningBtnText}>📞 Appeler {URGENCE_TEL}</Text>
+            <Text style={styles.warningBtnText}>📞 Numéros d'urgence</Text>
           </Pressable>
         </View>
 
