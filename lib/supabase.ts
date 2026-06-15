@@ -3,8 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from './database.types';
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+// Valeurs de repli « placeholder » (et non chaînes vides) : createClient() lève
+// une exception si l'URL est vide — ce qui plantait l'app au démarrage dans un
+// build sans variables d'environnement (écran blanc). Avec un placeholder valide,
+// createClient n'échoue pas et `isSupabaseConfigured` reste false → mode démo.
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key';
 
 /**
  * Vrai si la configuration Supabase est absente ou de type placeholder.
