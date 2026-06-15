@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation, SUPPORTED_LOCALES } from '../../lib/i18n';
-import { fetchDenonciations } from '../../lib/reportService';
+import { fetchDenonciations, deleteAccount } from '../../lib/reportService';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { colors, spacing, radius, typography } from '../../theme';
@@ -65,6 +65,32 @@ export default function ProfilScreen() {
     ]);
   };
 
+  const performDelete = async () => {
+    try {
+      await deleteAccount();
+      await signOut();
+      router.replace('/(auth)/welcome');
+    } catch (e: any) {
+      const message = e?.message || 'Impossible de supprimer le compte. Réessayez plus tard.';
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Échec', message);
+    }
+  };
+
+  const confirmDelete = () => {
+    const warning = isDemo
+      ? 'Cette action effacera définitivement vos données locales (mode démo).'
+      : 'Cette action est irréversible : votre compte et votre profil seront supprimés.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(warning)) performDelete();
+      return;
+    }
+    Alert.alert('Supprimer mon compte', warning, [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Supprimer', style: 'destructive', onPress: performDelete },
+    ]);
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -103,20 +129,14 @@ export default function ProfilScreen() {
           style={{ marginTop: spacing.xxl }}
         />
 
-        {!isDemo && (
-          <TouchableOpacity
-            style={styles.deleteAccount}
-            onPress={() =>
-              Alert.alert(
-                'Supprimer le compte',
-                'Cette action est irréversible. Contactez le support pour finaliser la suppression.',
-                [{ text: 'Compris' }]
-              )
-            }
-          >
-            <Text style={styles.deleteText}>Supprimer mon compte</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={styles.deleteAccount}
+          onPress={confirmDelete}
+          accessibilityRole="button"
+          accessibilityLabel="Supprimer mon compte"
+        >
+          <Text style={styles.deleteText}>Supprimer mon compte</Text>
+        </TouchableOpacity>
 
         <Text style={styles.version}>GOUNDO v1.0.0</Text>
       </ScrollView>

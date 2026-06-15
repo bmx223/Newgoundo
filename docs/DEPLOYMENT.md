@@ -106,6 +106,24 @@ pas l'être en environnement de dev :
 
 ---
 
+## 3bis. Edge Functions
+
+### Suppression de compte (#10 — requis par Apple/Google)
+La fonction `supabase/functions/delete-account` supprime le compte de
+l'utilisateur authentifié (privilèges admin).
+
+```powershell
+# Pré-requis : Supabase CLI installé et projet lié (supabase link)
+supabase functions deploy delete-account
+```
+
+- Aucun secret à configurer : `SUPABASE_URL`, `SUPABASE_ANON_KEY` et
+  `SUPABASE_SERVICE_ROLE_KEY` sont injectés automatiquement par la plateforme.
+- Côté app, le bouton **Profil → Supprimer mon compte** appelle cette fonction
+  puis déconnecte l'utilisateur. En Mode Démo, il efface les données locales.
+
+---
+
 ## 4. Ordre recommandé
 
 1. Supabase (schéma + auth + clés) → `.env`.

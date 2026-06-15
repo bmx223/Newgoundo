@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { Database, DenonciationStatus, GraviteLevel, DenonciationType } from './database.types';
-import { enqueue, flushQueue, QueuedDenonciation } from './offlineQueue';
+import { enqueue, flushQueue, clearQueue, QueuedDenonciation } from './offlineQueue';
 import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
 
 export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
@@ -134,6 +134,25 @@ export async function upsertProfile(profile: {
     push_token: profile.push_token ?? null,
   });
   if (error) throw error;
+}
+
+/**
+ * Supprime le compte de l'utilisateur (conformité stores).
+ * - Démo : efface les données locales (signalements, file d'attente, profil simulé).
+ * - Réel : invoque l'Edge Function `delete-account` (suppression admin côté serveur).
+ * L'appelant doit ensuite se déconnecter.
+ */
+export async function deleteAccount(): Promise<void> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    await AsyncStorage.multiRemove([DEMO_REPORTS_KEY, 'mock_profile']);
+    await clearQueue();
+    return;
+  }
+
+  const { error } = await supabase.functions.invoke('delete-account', { method: 'POST' });
+  if (error) throw error;
+  await clearQueue();
 }
 
 // -----------------------------------------------------------------------------

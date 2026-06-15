@@ -9,6 +9,7 @@ import {
   submitReport,
   getMediaSignedUrl,
   syncPendingReports,
+  deleteAccount,
   NewDenonciation,
 } from '../lib/reportService';
 import { enqueue, queueLength } from '../lib/offlineQueue';
@@ -185,6 +186,22 @@ describe('fetchDenonciationById / fetchDenonciationEvents (mode démo)', () => {
     expect(events).toHaveLength(1);
     expect(events[0].status).toBe('en cours');
     expect(events[0].denonciation_id).toBe(created.id);
+  });
+});
+
+describe('deleteAccount (mode démo)', () => {
+  it('efface les signalements locaux et la file d\'attente', async () => {
+    await createDenonciation({ tracking_number: 'GND-DEL', user_id: 'u' } as NewDenonciation);
+    await enqueue({
+      payload: { tracking_number: 'GND-Q', repere_local: 'Bamako' } as NewDenonciation,
+      localImageUri: null,
+      queuedAt: new Date().toISOString(),
+    });
+
+    await deleteAccount();
+
+    expect(await fetchDenonciations()).toHaveLength(0);
+    expect(await queueLength()).toBe(0);
   });
 });
 
