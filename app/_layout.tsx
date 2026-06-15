@@ -39,6 +39,7 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="denonciation/[id]" />
+      <Stack.Screen name="actualite/[id]" />
       <Stack.Screen name="confirmation" />
     </Stack>
   );

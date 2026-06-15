@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { fetchActualites, ActualiteRow } from '../../lib/reportService';
 import { colors } from '../../theme';
 
 export default function ActualitesScreen() {
+  const router = useRouter();
   const [news, setNews] = useState<ActualiteRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -44,7 +46,14 @@ export default function ActualitesScreen() {
     }
 
     return news.map((item) => (
-      <TouchableOpacity key={item.id} style={styles.card} activeOpacity={0.85}>
+      <TouchableOpacity
+        key={item.id}
+        style={styles.card}
+        activeOpacity={0.85}
+        onPress={() => router.push(`/actualite/${item.id}`)}
+        accessibilityRole="button"
+        accessibilityLabel={`Lire : ${item.titre}`}
+      >
         <View style={styles.cardHeader}>
           <View style={[styles.categoryTag, { backgroundColor: item.type === 'campagne' ? '#D8B4FE15' : '#BFDBFE15' }]}> 
             <Text style={[styles.categoryText, { color: item.type === 'campagne' ? '#8B5CF6' : '#3B82F6' }]}> 

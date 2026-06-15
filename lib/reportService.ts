@@ -324,6 +324,23 @@ export async function fetchActualites(): Promise<ActualiteRow[]> {
   return data ?? [];
 }
 
+/** Récupère une actualité par son identifiant, ou `null`. */
+export async function fetchActualiteById(id: string): Promise<ActualiteRow | null> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    const list = await fetchActualites();
+    return list.find((a) => a.id === id) ?? null;
+  }
+
+  const { data, error } = await supabase
+    .from('actualites')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
 // -----------------------------------------------------------------------------
 // Orchestration de l'envoi d'un signalement (online / offline)
 // -----------------------------------------------------------------------------
