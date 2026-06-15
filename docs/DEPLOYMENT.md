@@ -122,6 +122,30 @@ supabase functions deploy delete-account
 - Côté app, le bouton **Profil → Supprimer mon compte** appelle cette fonction
   puis déconnecte l'utilisateur. En Mode Démo, il efface les données locales.
 
+### Notifications de changement de statut (#8)
+La fonction `supabase/functions/notify-status-change` envoie une notification
+push (Expo) + une notification in-app quand le statut d'un signalement change.
+
+1. Déployer la fonction :
+   ```powershell
+   supabase functions deploy notify-status-change
+   ```
+2. Créer un **Database Webhook** (Dashboard → Database → Webhooks) :
+   - Table : `public.denonciations`
+   - Événement : **UPDATE**
+   - Type : **Supabase Edge Function** → `notify-status-change`
+3. (Optionnel, recommandé) Authentifier le webhook :
+   ```powershell
+   supabase secrets set WEBHOOK_SECRET=une-valeur-secrete
+   ```
+   puis ajoutez l'en-tête `x-webhook-secret: une-valeur-secrete` dans la config
+   du webhook.
+
+> Côté app : le token push est déjà enregistré à la connexion
+> (`registerForPushNotificationsAsync` → `profiles.push_token`). Un appui sur la
+> notification ouvre le détail du signalement. Le push réel nécessite un build
+> EAS avec `projectId` (section 3) — il ne fonctionne pas dans Expo Go.
+
 ---
 
 ## 4. Ordre recommandé

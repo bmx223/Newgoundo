@@ -3,6 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
+import * as Notifications from 'expo-notifications';
 import { syncPendingReports } from '../lib/reportService';
 import { AuthProvider, useAuth } from '../hooks/useAuth';
 import { LocaleProvider } from '../lib/i18n';
@@ -32,6 +33,15 @@ function RootNavigator() {
       router.replace('/(tabs)');
     }
   }, [loading, isAuthenticated, segments, router]);
+
+  // Ouvre le détail du signalement quand l'utilisateur tape une notification push.
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const id = response.notification.request.content.data?.denonciation_id as string | undefined;
+      if (id) router.push(`/denonciation/${id}`);
+    });
+    return () => sub.remove();
+  }, [router]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
