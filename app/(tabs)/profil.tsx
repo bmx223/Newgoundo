@@ -115,7 +115,7 @@ export default function ProfilScreen() {
 
         <Text style={styles.sectionTitle}>{t('profile.settings')}</Text>
         <Card padded={false}>
-          <Row label="🗂️  Mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
+          <Row label="📍  Suivi de mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
           <Divider />
           <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
           <Divider />

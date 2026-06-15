@@ -31,21 +31,19 @@ export default function TabLayout() {
         options={{ title: t('tabs.home'), tabBarIcon: ({ color }) => <TabIcon emoji="🏠" color={color} /> }}
       />
       <Tabs.Screen
-        name="signaler"
-        options={{ title: t('tabs.report'), tabBarIcon: ({ color }) => <TabIcon emoji="🚨" color={color} /> }}
-      />
-      <Tabs.Screen
-        name="suivi"
-        options={{ title: t('tabs.tracking'), tabBarIcon: ({ color }) => <TabIcon emoji="📍" color={color} /> }}
-      />
-      <Tabs.Screen
         name="actualites"
         options={{ title: t('tabs.news'), tabBarIcon: ({ color }) => <TabIcon emoji="💬" color={color} /> }}
+      />
+      <Tabs.Screen
+        name="signaler"
+        options={{ title: t('tabs.report'), tabBarIcon: ({ color }) => <TabIcon emoji="🚨" color={color} /> }}
       />
       <Tabs.Screen
         name="profil"
         options={{ title: t('tabs.profile'), tabBarIcon: ({ color }) => <TabIcon emoji="👤" color={color} /> }}
       />
+      {/* Suivi reste accessible depuis le Profil et l'accueil, mais hors de la barre d'onglets. */}
+      <Tabs.Screen name="suivi" options={{ href: null }} />
     </Tabs>
       <SosButton bottom={insets.bottom + 78} />
     </View>
