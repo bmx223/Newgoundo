@@ -14,18 +14,22 @@ const puppeteer = require('puppeteer');
 
 const TEAL = '#0B6E5F';
 const WHITE = '#FFFFFF';
+const RED = '#E53935';
 
-// Bouclier centré + « G » teal, sur un canvas 1024 (contenu dans la zone de
-// sécurité Android ~66 %).
+// Bouclier teal arrondi + « G » blanc + pastille rouge d'alerte, sur un canvas
+// 1024 (contenu dans la zone de sécurité Android ~66 %). Le fond est blanc (un
+// bouclier teal serait invisible sur fond teal).
 function svg(size, withBg) {
-  const bg = withBg ? `<rect width="1024" height="1024" fill="${TEAL}"/>` : '';
+  const bg = withBg ? `<rect width="1024" height="1024" fill="${WHITE}"/>` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024">
     ${bg}
-    <path d="M512 296 L734 380 L734 566 Q734 668 512 744 Q290 668 290 566 L290 380 Z"
-          fill="${WHITE}" stroke="none"/>
+    <path d="M360 330 L664 330 Q704 330 704 370 L704 540 Q704 660 512 742 Q320 660 320 540 L320 370 Q320 330 360 330 Z"
+          fill="${TEAL}" stroke="none"/>
     <text x="512" y="600" text-anchor="middle"
-          font-family="Arial, Helvetica, sans-serif" font-size="250" font-weight="700"
-          fill="${TEAL}">G</text>
+          font-family="Arial, Helvetica, sans-serif" font-size="240" font-weight="700"
+          fill="${WHITE}">G</text>
+    <circle cx="688" cy="356" r="62" fill="${WHITE}"/>
+    <circle cx="688" cy="356" r="46" fill="${RED}"/>
   </svg>`;
 }
 
