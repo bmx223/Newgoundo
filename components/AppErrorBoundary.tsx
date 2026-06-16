@@ -1,17 +1,20 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ErrorBoundaryProps } from 'expo-router';
-import { Button } from './ui/Button';
 import { colors, spacing, radius, typography } from '../theme';
 
 /**
  * Écran de repli affiché en cas d'erreur de rendu (au lieu d'un écran blanc).
  * Exporté comme `ErrorBoundary` depuis le layout racine (convention expo-router).
+ *
+ * IMPORTANT : ce composant doit rester AUTONOME — pas de `useTheme()` ni de
+ * composants qui en dépendent — car l'error boundary peut s'afficher hors du
+ * ThemeProvider. Toute dépendance au thème ferait crasher l'écran d'erreur
+ * lui-même (écran blanc). On utilise donc la palette claire statique.
  */
 export function AppErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.iconCircle}>
           <Text style={styles.icon}>⚠️</Text>
@@ -24,15 +27,22 @@ export function AppErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
         {!!error?.message && (
           <View style={styles.detailBox}>
-            <Text style={styles.detailText} numberOfLines={4}>
+            <Text style={styles.detailText} numberOfLines={12}>
               {error.message}
             </Text>
           </View>
         )}
 
-        <Button label="Réessayer" onPress={() => retry()} style={{ marginTop: spacing.xxl }} />
+        <Pressable
+          style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.85 }]}
+          onPress={() => retry()}
+          accessibilityRole="button"
+          accessibilityLabel="Réessayer"
+        >
+          <Text style={styles.retryText}>Réessayer</Text>
+        </Pressable>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -66,4 +76,14 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   detailText: { fontSize: 12, color: colors.textFaint, fontFamily: 'monospace' },
+  retryBtn: {
+    marginTop: spacing.xxl,
+    backgroundColor: colors.primary,
+    height: 52,
+    paddingHorizontal: spacing.xxl,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryText: { color: colors.white, fontSize: 16, fontWeight: '700' },
 });
