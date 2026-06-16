@@ -40,6 +40,9 @@ yarn-error.*
 # PR helper (local seulement)
 PR_BODY.md
 
+# logs de debug device
+crash.log
+
 # generated native folders
 /ios
 /android
