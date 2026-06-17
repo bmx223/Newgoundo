@@ -1,6 +1,7 @@
 import {
   normalizePhone,
   validatePhone,
+  validateEmail,
   validateOtp,
   validateDescription,
   sanitizeText,
@@ -25,6 +26,16 @@ describe('validatePhone', () => {
   });
   it('accepte un numéro valide', () => {
     expect(validatePhone('80123456')).toBeNull();
+  });
+});
+
+describe('validateEmail', () => {
+  it('rejette une adresse invalide', () => {
+    expect(validateEmail('pas-un-email')).not.toBeNull();
+    expect(validateEmail('a@b')).not.toBeNull();
+  });
+  it('accepte une adresse valide', () => {
+    expect(validateEmail('citoyen@exemple.com')).toBeNull();
   });
 });
 

@@ -54,6 +54,8 @@ export default function ProfilScreen() {
     ? 'Citoyen (Démo)'
     : user?.phone
     ? `+${user.phone.replace(/^\+/, '')}`
+    : user?.email
+    ? user.email
     : 'Citoyen';
 
   const loadStats = useCallback(async () => {

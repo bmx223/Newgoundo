@@ -69,6 +69,8 @@ export default function HomeScreen() {
     ? 'Citoyen (Démo)'
     : user?.phone
     ? `+${user.phone.replace(/^\+/, '')}`
+    : user?.email
+    ? user.email
     : 'Citoyen';
 
   const loadData = useCallback(async () => {

@@ -30,6 +30,15 @@ export function validatePhone(raw: string): string | null {
   return null;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateEmail(raw: string): string | null {
+  if (!EMAIL_RE.test(raw.trim())) {
+    return 'Adresse e-mail invalide.';
+  }
+  return null;
+}
+
 export function validateOtp(otp: string): string | null {
   if (!/^\d{4,8}$/.test(otp.trim())) {
     return 'Le code doit contenir 4 à 8 chiffres.';
