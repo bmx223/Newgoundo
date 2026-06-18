@@ -267,6 +267,8 @@ insert into storage.buckets (id, name, public)
 values ('denonciations', 'denonciations', false)
 on conflict (id) do nothing;
 
+-- Chaque utilisateur n'accède qu'à SES propres médias (owner = auteur de l'upload).
+-- (Sinon : un citoyen connecté pourrait lister/lire les médias de tous les autres.)
 drop policy if exists "media_insert_own" on storage.objects;
 create policy "media_insert_own" on storage.objects
   for insert to authenticated
@@ -275,4 +277,9 @@ create policy "media_insert_own" on storage.objects
 drop policy if exists "media_read_own" on storage.objects;
 create policy "media_read_own" on storage.objects
   for select to authenticated
-  using (bucket_id = 'denonciations');
+  using (bucket_id = 'denonciations' and owner = auth.uid());
+
+drop policy if exists "media_delete_own" on storage.objects;
+create policy "media_delete_own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'denonciations' and owner = auth.uid());
