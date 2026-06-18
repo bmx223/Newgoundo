@@ -165,9 +165,15 @@ create trigger trg_denonciations_updated before update on public.denonciations
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, phone_number)
-  values (new.id, coalesce(new.phone, ''))
-  on conflict (id) do nothing;
+  -- La création du profil ne doit JAMAIS bloquer la création du compte
+  -- (sinon : « Database error saving new user »).
+  begin
+    insert into public.profiles (id, phone_number)
+    values (new.id, coalesce(new.phone, ''))
+    on conflict (id) do nothing;
+  exception when others then
+    null;
+  end;
   return new;
 end $$;
 
