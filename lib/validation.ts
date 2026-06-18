@@ -40,8 +40,8 @@ export function validateEmail(raw: string): string | null {
 }
 
 export function validateOtp(otp: string): string | null {
-  if (!/^\d{4,8}$/.test(otp.trim())) {
-    return 'Le code doit contenir 4 à 8 chiffres.';
+  if (!/^\d{4,10}$/.test(otp.trim())) {
+    return 'Le code doit contenir 4 à 10 chiffres.';
   }
   return null;
 }

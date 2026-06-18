@@ -189,10 +189,10 @@ export default function PhoneAuthScreen() {
                 <Text style={styles.inputLabel}>Code de vérification (OTP)</Text>
                 <TextInput
                   style={[styles.input, styles.otpInput]}
-                  placeholder="123456"
+                  placeholder="Code reçu par e-mail"
                   placeholderTextColor={colors.textFaint}
                   keyboardType="number-pad"
-                  maxLength={6}
+                  maxLength={10}
                   value={otp}
                   onChangeText={setOtp}
                   editable={!loading}
