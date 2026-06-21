@@ -147,7 +147,7 @@ create table if not exists public.audit_logs (
 -- TRIGGERS
 -- =============================================================================
 create or replace function public.set_updated_at()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   new.updated_at = now();
   return new;
@@ -197,6 +197,12 @@ end $$;
 drop trigger if exists trg_denonciation_status on public.denonciations;
 create trigger trg_denonciation_status after insert or update on public.denonciations
   for each row execute function public.log_denonciation_status();
+
+-- Durcissement : les fonctions trigger ne doivent pas être appelables via
+-- l'API REST/RPC (elles s'exécutent uniquement dans le contexte des triggers).
+revoke execute on function public.set_updated_at()         from public, anon, authenticated;
+revoke execute on function public.handle_new_user()        from public, anon, authenticated;
+revoke execute on function public.log_denonciation_status() from public, anon, authenticated;
 
 -- =============================================================================
 -- ROW LEVEL SECURITY
