@@ -51,19 +51,24 @@ export default function SignalerScreen() {
     try {
       const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       setLocation(loc);
-      const geocode = await Location.reverseGeocodeAsync({
-        latitude: loc.coords.latitude,
-        longitude: loc.coords.longitude,
-      });
-      if (geocode?.length > 0) {
-        const a = geocode[0];
-        const formatted = `${a.streetNumber || ''} ${a.street || ''}, ${a.city || ''} ${a.region || ''}`;
-        setLocationAddress(formatted.trim().replace(/^,|,$/g, '').trim() || 'Adresse inconnue');
-      } else {
-        setLocationAddress('Coordonnées obtenues');
+      // Le géocodage inverse couvre mal le Mali : on tente, mais on n'écrase
+      // jamais un repère saisi, et l'échec ne perd pas les coordonnées GPS.
+      try {
+        const geocode = await Location.reverseGeocodeAsync({
+          latitude: loc.coords.latitude,
+          longitude: loc.coords.longitude,
+        });
+        if (geocode?.length > 0) {
+          const a = geocode[0];
+          const parts = [a.name || a.street, a.city, a.region].filter(Boolean);
+          const text = parts.join(', ');
+          if (text) setLocationAddress(text);
+        }
+      } catch {
+        // géocodage indisponible — on garde les coordonnées + le repère manuel
       }
     } catch {
-      setLocationAddress("Impossible d'obtenir l'adresse");
+      // position GPS indisponible
     } finally {
       setLoadingLocation(false);
     }
@@ -73,7 +78,7 @@ export default function SignalerScreen() {
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setLocationAddress('Localisation non autorisée');
+        // pas de GPS : l'utilisateur pourra quand même saisir un repère manuel
         return;
       }
       fetchLocation();
@@ -260,23 +265,33 @@ export default function SignalerScreen() {
         />
 
         <Text style={styles.sectionTitle}>Localisation</Text>
-        <View style={styles.locationContainer}>
-          <View style={styles.locationInfo}>
-            <Text style={styles.locationLabel}>📍 Adresse estimée :</Text>
-            {loadingLocation ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
-            ) : (
-              <Text style={styles.locationValue}>{locationAddress || 'En attente de localisation...'}</Text>
-            )}
-            {location && (
-              <Text style={styles.coordinates}>
-                Lat: {location.coords.latitude.toFixed(6)}, Lon: {location.coords.longitude.toFixed(6)}
-              </Text>
-            )}
+        <View style={styles.locationCard}>
+          <View style={styles.locationHeader}>
+            <Text style={styles.locationLabel}>📍 Position GPS</Text>
+            <TouchableOpacity onPress={fetchLocation} disabled={loadingLocation}>
+              {loadingLocation ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Text style={styles.refreshLocationText}>Actualiser</Text>
+              )}
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity style={styles.refreshLocationButton} onPress={fetchLocation} disabled={loadingLocation}>
-            <Text style={styles.refreshLocationText}>Actualiser</Text>
-          </TouchableOpacity>
+          <Text style={styles.coordinates}>
+            {location
+              ? `Lat ${location.coords.latitude.toFixed(5)}, Lon ${location.coords.longitude.toFixed(5)}`
+              : loadingLocation
+              ? 'Localisation en cours…'
+              : 'Position non disponible'}
+          </Text>
+          <TextInput
+            style={styles.repereInput}
+            placeholder="Point de repère (ex. près du marché de Médina, derrière la mosquée…)"
+            placeholderTextColor={colors.textFaint}
+            value={locationAddress}
+            onChangeText={setLocationAddress}
+            multiline
+            accessibilityLabel="Point de repère"
+          />
         </View>
 
         <Button
@@ -370,21 +385,30 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     borderRadius: radius.md,
   },
   deleteImageText: { color: colors.white, fontSize: 12, fontWeight: '600' },
-  locationContainer: {
+  locationCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.lg,
     marginHorizontal: spacing.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     ...shadows.sm,
   },
-  locationInfo: { flex: 1, marginRight: spacing.md },
+  locationHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locationLabel: { fontSize: 12, fontWeight: '700', color: colors.textFaint, textTransform: 'uppercase' },
-  locationValue: { fontSize: 14, fontWeight: '600', color: colors.text, marginTop: 4 },
+  repereInput: {
+    marginTop: spacing.md,
+    minHeight: 56,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    fontSize: 14,
+    color: colors.text,
+    textAlignVertical: 'top',
+  },
   coordinates: {
     fontSize: 11,
     color: colors.textFaint,
