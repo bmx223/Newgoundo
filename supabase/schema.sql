@@ -291,3 +291,31 @@ drop policy if exists "media_delete_own" on storage.objects;
 create policy "media_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'denonciations' and owner = auth.uid());
+
+-- =============================================================================
+-- WEBHOOK : notifie l'Edge Function `notify-status-change` à chaque changement
+-- de statut d'un signalement (push Expo + notification in-app).
+-- ⚠️ Remplacer l'URL par celle de VOTRE projet (https://<ref>.supabase.co).
+-- =============================================================================
+create extension if not exists pg_net;
+
+create or replace function public.notify_status_change_webhook()
+returns trigger language plpgsql security definer set search_path = public, net as $$
+begin
+  if new.status is distinct from old.status then
+    perform net.http_post(
+      url := 'https://hnmtrunrlyvphecxixkp.supabase.co/functions/v1/notify-status-change',
+      headers := '{"Content-Type":"application/json"}'::jsonb,
+      body := jsonb_build_object(
+        'type', 'UPDATE', 'table', 'denonciations', 'schema', 'public',
+        'record', to_jsonb(new), 'old_record', to_jsonb(old)
+      )
+    );
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_notify_status_change on public.denonciations;
+create trigger trg_notify_status_change
+  after update on public.denonciations
+  for each row execute function public.notify_status_change_webhook();
