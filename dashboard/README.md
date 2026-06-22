@@ -33,6 +33,5 @@ Institutions disponibles : `police`, `gendarmerie`, `protection_civile`, `garde_
 Pour un super-admin (voit tout) : `set role = 'admin'`.
 
 ## Limites actuelles / suite
-- **Médias** (photo/audio) non affichés pour les agents : le stockage est cloisonné au propriétaire (citoyen). À ajouter via une politique de stockage agent ou un accès serveur (service_role).
 - **Carte** : pour l'instant un lien Google Maps ; carte interactive à venir.
 - **Cible production** : migration vers une vraie app **Next.js** (auth SSO, statistiques, multi-rôles) — ce fichier statique valide le workflow (pilote).

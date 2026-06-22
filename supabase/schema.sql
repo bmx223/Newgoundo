@@ -292,6 +292,21 @@ create policy "media_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'denonciations' and owner = auth.uid());
 
+-- Agents/admins : lecture des médias des signalements de leur périmètre
+-- (le nom du fichier commence par l'UUID — 36 car. — du signalement).
+drop policy if exists "media_read_agent" on storage.objects;
+create policy "media_read_agent" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'denonciations'
+    and exists (
+      select 1 from public.denonciations d
+      join public.profiles p on p.id = auth.uid()
+      where d.id::text = left(storage.objects.name, 36)
+        and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = d.institution_id))
+    )
+  );
+
 -- =============================================================================
 -- WEBHOOK : notifie l'Edge Function `notify-status-change` à chaque changement
 -- de statut d'un signalement (push Expo + notification in-app).

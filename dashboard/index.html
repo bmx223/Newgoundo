@@ -192,6 +192,21 @@ async function select(id){
   $("detail").innerHTML = `<div class="empty">Chargement…</div>`;
   const { data:events } = await sb.from("denonciation_events").select("*").eq("denonciation_id", id).order("created_at",{ascending:true});
   const evHtml = (events||[]).map(e => `<div class="ev"><b>${esc(e.status)}</b> — ${fmt(e.created_at)}${e.message?`<br>${esc(e.message)}`:""}</div>`).join("") || `<div class="muted">Aucun évènement.</div>`;
+
+  // Médias : générer des URLs signées (le bucket est privé)
+  let mediaHtml = "";
+  const paths = (r.media_urls && r.media_urls.length ? r.media_urls : (r.media_url ? [r.media_url] : []))
+    .filter(p => p && !/^(https?:|file:|content:|data:)/.test(p));
+  if (paths.length) {
+    const { data:signed } = await sb.storage.from("denonciations").createSignedUrls(paths, 3600);
+    (signed||[]).forEach(s => {
+      if (!s.signedUrl) return;
+      mediaHtml += /\.(m4a|aac|mp3|wav|caf)(\?|$)/i.test(s.path) || s.path.includes("-audio-")
+        ? `<audio controls src="${s.signedUrl}" style="width:100%;margin-top:8px"></audio>`
+        : `<img src="${s.signedUrl}" style="width:100%;border-radius:10px;margin-top:8px" alt="Photo du signalement" />`;
+    });
+  }
+
   $("detail").innerHTML = `
     <h2>${esc(CATS[r.categorie]||r.categorie)}</h2>
     <div class="muted" style="margin-bottom:10px">N° ${esc(r.tracking_number)}</div>
@@ -201,6 +216,7 @@ async function select(id){
     <div class="row"><span>Repère</span><span>${esc(r.repere_local||"—")}</span></div>
     <div class="row"><span>Coordonnées</span><span>${r.latitude!=null?`${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}`:"—"}</span></div>
     <p style="margin:12px 0">${esc(r.description||"Aucune description.")}</p>
+    ${mediaHtml ? `<h3 style="margin:14px 0 6px">Médias</h3>${mediaHtml}` : ""}
     ${r.latitude!=null?`<a href="https://www.google.com/maps?q=${r.latitude},${r.longitude}" target="_blank">📍 Voir sur la carte</a>`:""}
     <h3 style="margin:18px 0 6px">Suivi</h3>
     <div class="timeline">${evHtml}</div>
