@@ -319,3 +319,73 @@ drop trigger if exists trg_notify_status_change on public.denonciations;
 create trigger trg_notify_status_change
   after update on public.denonciations
   for each row execute function public.notify_status_change_webhook();
+
+-- =============================================================================
+-- AGENTS & INSTITUTIONS (back-office) — routage des signalements + rôles
+-- =============================================================================
+create table if not exists public.institutions (
+  id text primary key, name text not null, active boolean not null default true
+);
+insert into public.institutions (id, name) values
+  ('police',            'Police Nationale'),
+  ('gendarmerie',       'Gendarmerie Nationale'),
+  ('protection_civile', 'Protection Civile (Sapeurs-Pompiers)'),
+  ('garde_nationale',   'Garde Nationale'),
+  ('edm',               'EDM (Énergie du Mali)'),
+  ('autre',             'Autre / Non assigné')
+on conflict (id) do nothing;
+
+alter table public.institutions enable row level security;
+drop policy if exists "institutions_read" on public.institutions;
+create policy "institutions_read" on public.institutions for select using (auth.role() = 'authenticated');
+
+-- Routage par catégorie
+alter table public.categories add column if not exists institution_id text references public.institutions(id);
+update public.categories set institution_id = 'protection_civile' where id in ('fire','flood','accident');
+update public.categories set institution_id = 'edm'    where id = 'power';
+update public.categories set institution_id = 'police' where id = 'security';
+update public.categories set institution_id = 'autre'  where id = 'other' or institution_id is null;
+
+-- Institution assignée + auto-routage à l'insertion
+alter table public.denonciations add column if not exists institution_id text references public.institutions(id);
+
+create or replace function public.route_denonciation()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.institution_id is null then
+    select c.institution_id into new.institution_id from public.categories c where c.id = new.categorie;
+    if new.institution_id is null then new.institution_id := 'autre'; end if;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.route_denonciation() from public, anon, authenticated;
+
+drop trigger if exists trg_route_denonciation on public.denonciations;
+create trigger trg_route_denonciation before insert on public.denonciations
+  for each row execute function public.route_denonciation();
+
+-- Rôles utilisateur (citoyen / agent / admin) + institution de rattachement
+do $$ begin create type user_role as enum ('citizen','agent','admin'); exception when duplicate_object then null; end $$;
+alter table public.profiles add column if not exists role user_role not null default 'citizen';
+alter table public.profiles add column if not exists institution_id text references public.institutions(id);
+
+-- RLS agents : un agent voit/met à jour les signalements de SON institution ;
+-- un admin voit tout. (S'ajoute aux policies citoyennes existantes, combinées en OR.)
+drop policy if exists "denonciations_select_agent" on public.denonciations;
+create policy "denonciations_select_agent" on public.denonciations
+  for select to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid()
+    and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = denonciations.institution_id))));
+
+drop policy if exists "denonciations_update_agent" on public.denonciations;
+create policy "denonciations_update_agent" on public.denonciations
+  for update to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid()
+    and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = denonciations.institution_id))));
+
+drop policy if exists "events_select_agent" on public.denonciation_events;
+create policy "events_select_agent" on public.denonciation_events
+  for select to authenticated
+  using (exists (select 1 from public.denonciations d join public.profiles p on p.id = auth.uid()
+    where d.id = denonciation_id
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = d.institution_id))));
