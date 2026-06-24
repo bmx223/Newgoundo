@@ -12,11 +12,21 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
-      "android": { "buildType": "apk" }
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hnmtrunrlyvphecxixkp.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_p8cdAbBY187S-at4svevnA_vC-HethG",
+        "EXPO_PUBLIC_URGENCE_TEL": "+22380000000"
+      }
     },
     "production": {
       "channel": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hnmtrunrlyvphecxixkp.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_p8cdAbBY187S-at4svevnA_vC-HethG",
+        "EXPO_PUBLIC_URGENCE_TEL": "+22380000000"
+      }
     }
   },
   "submit": {
