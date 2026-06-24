@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
-import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
+import { fetchDenonciations, countUnreadNotifications, DenonciationRow } from '../../lib/reportService';
 import { queueLength } from '../../lib/offlineQueue';
 import { useAuth } from '../../hooks/useAuth';
 import { useEmergency } from '../../components/EmergencyProvider';
@@ -50,6 +50,7 @@ export default function HomeScreen() {
 
   const [recentReports, setRecentReports] = useState<RecentReport[]>([]);
   const [pending, setPending] = useState(0);
+  const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -85,6 +86,7 @@ export default function HomeScreen() {
         }))
       );
       setPending(await queueLength());
+      setUnread(await countUnreadNotifications(userId));
     } catch (err) {
       console.log('Erreur chargement accueil:', err);
       setRecentReports([]);
@@ -147,19 +149,34 @@ export default function HomeScreen() {
             <Text style={styles.welcomeText}>Bonjour,</Text>
             <Text style={styles.userName} numberOfLines={1}>{userName}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.profileBadge}
-            onPress={() => router.push('/(tabs)/profil')}
-            accessibilityRole="button"
-            accessibilityLabel="Ouvrir mon profil"
-          >
-            <Image
-              source={require('../../assets/mali-emblem.png')}
-              style={styles.profileEmblem}
-              resizeMode="contain"
-              accessibilityLabel="Emblème de la République du Mali"
-            />
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.bellBtn}
+              onPress={() => router.push('/notifications')}
+              accessibilityRole="button"
+              accessibilityLabel={`Notifications${unread > 0 ? `, ${unread} non lues` : ''}`}
+            >
+              <Text style={styles.bellIcon}>🔔</Text>
+              {unread > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>{unread > 9 ? '9+' : unread}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileBadge}
+              onPress={() => router.push('/(tabs)/profil')}
+              accessibilityRole="button"
+              accessibilityLabel="Ouvrir mon profil"
+            >
+              <Image
+                source={require('../../assets/mali-emblem.png')}
+                style={styles.profileEmblem}
+                resizeMode="contain"
+                accessibilityLabel="Emblème de la République du Mali"
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {pending > 0 && (
@@ -246,6 +263,31 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     alignItems: 'center',
   },
   profileEmblem: { width: 42, height: 42 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  bellBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellIcon: { fontSize: 20 },
+  bellBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
   offlineBanner: {
     backgroundColor: colors.warningLight,
     marginHorizontal: spacing.xl,

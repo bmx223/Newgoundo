@@ -59,6 +59,7 @@ function RootNavigator() {
         <Stack.Screen name="actualite/[id]" />
         <Stack.Screen name="confirmation" />
         <Stack.Screen name="legal" />
+        <Stack.Screen name="notifications" />
       </Stack>
     </>
   );

@@ -10,6 +10,7 @@ export type DenonciationRow = Database['public']['Tables']['denonciations']['Row
 export type NewDenonciation = Database['public']['Tables']['denonciations']['Insert'];
 export type ActualiteRow = Database['public']['Tables']['actualites']['Row'];
 export type DenonciationEventRow = Database['public']['Tables']['denonciation_events']['Row'];
+export type NotificationRow = Database['public']['Tables']['notifications']['Row'];
 
 const DEMO_REPORTS_KEY = '@denonciations';
 const DEMO_FLAG_KEY = 'is_demo_mode';
@@ -339,6 +340,53 @@ export async function fetchActualiteById(id: string): Promise<ActualiteRow | nul
     .maybeSingle();
   if (error) throw error;
   return data ?? null;
+}
+
+// -----------------------------------------------------------------------------
+// Notifications (boîte de réception du citoyen)
+// -----------------------------------------------------------------------------
+export async function fetchNotifications(userId?: string | null): Promise<NotificationRow[]> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) {
+    return [
+      {
+        id: 'mock-notif-1',
+        user_id: userId ?? 'demo-user-id',
+        titre: 'Bienvenue sur GOUNDO',
+        corps: 'Vous recevrez ici les mises à jour de vos signalements.',
+        data: {},
+        lue: false,
+        created_at: new Date().toISOString(),
+      },
+    ];
+  }
+  let query = supabase.from('notifications').select('*').order('created_at', { ascending: false });
+  if (userId) query = query.eq('user_id', userId);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function countUnreadNotifications(userId?: string | null): Promise<number> {
+  const isDemo = await checkDemoMode();
+  if (isDemo) return 0;
+  let query = supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('lue', false);
+  if (userId) query = query.eq('user_id', userId);
+  const { count, error } = await query;
+  if (error) return 0;
+  return count ?? 0;
+}
+
+export async function markNotificationRead(id: string): Promise<void> {
+  if (await checkDemoMode()) return;
+  await supabase.from('notifications').update({ lue: true }).eq('id', id);
+}
+
+export async function markAllNotificationsRead(userId?: string | null): Promise<void> {
+  if (await checkDemoMode()) return;
+  let query = supabase.from('notifications').update({ lue: true }).eq('lue', false);
+  if (userId) query = query.eq('user_id', userId);
+  await query;
 }
 
 // -----------------------------------------------------------------------------

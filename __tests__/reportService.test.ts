@@ -10,6 +10,8 @@ import {
   getMediaSignedUrl,
   syncPendingReports,
   deleteAccount,
+  fetchNotifications,
+  countUnreadNotifications,
   NewDenonciation,
 } from '../lib/reportService';
 import { enqueue, queueLength } from '../lib/offlineQueue';
@@ -202,6 +204,15 @@ describe('deleteAccount (mode démo)', () => {
 
     expect(await fetchDenonciations()).toHaveLength(0);
     expect(await queueLength()).toBe(0);
+  });
+});
+
+describe('notifications (mode démo)', () => {
+  it('retourne une notification de bienvenue et 0 non-lu', async () => {
+    const list = await fetchNotifications('u');
+    expect(list.length).toBeGreaterThanOrEqual(1);
+    expect(list[0]).toHaveProperty('titre');
+    expect(await countUnreadNotifications('u')).toBe(0);
   });
 });
 
