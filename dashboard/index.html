@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>GOUNDO — Espace Agents</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
     --teal:#0B6E5F; --teal-d:#085446; --bg:#F8FAFC; --surface:#fff;
@@ -51,6 +52,12 @@
   .empty { text-align:center; color:var(--faint); padding:50px 0; }
   .hidden { display:none; }
   .gravite { font-weight:700; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+  @media (max-width:560px){ .stats{ grid-template-columns:repeat(2,1fr); } }
+  .stat { background:#fff; border:1px solid var(--border); border-radius:12px; padding:14px; }
+  .stat-v { font-size:26px; font-weight:800; color:var(--teal); }
+  .stat-l { font-size:12px; color:var(--muted); font-weight:600; margin-top:2px; }
+  #map { height:320px; border-radius:14px; border:1px solid var(--border); margin-bottom:18px; z-index:0; }
 </style>
 </head>
 <body>
@@ -85,6 +92,8 @@
     </div>
   </header>
   <div class="wrap">
+    <div class="stats" id="stats"></div>
+    <div id="map"></div>
     <div class="filters" id="filters"></div>
     <div class="grid">
       <div>
@@ -99,6 +108,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const SUPABASE_URL = "https://hnmtrunrlyvphecxixkp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_p8cdAbBY187S-at4svevnA_vC-HethG";
@@ -158,11 +168,44 @@ async function boot(){
   await loadReports();
 }
 
+let map = null, markersLayer = null;
+
 async function loadReports(){
   const { data, error } = await sb.from("denonciations").select("*").order("created_at",{ascending:false});
   if(error){ console.error(error); return; }
   reports = data || [];
+  renderStats();
+  renderMap();
   renderList();
+}
+
+function renderStats(){
+  const c = { total:reports.length, "en cours":0, "traité avec succès":0, "rejeté":0 };
+  reports.forEach(r => { if(c[r.status]!==undefined) c[r.status]++; });
+  $("stats").innerHTML = [
+    ["Total", c.total], ["En cours", c["en cours"]],
+    ["Traités", c["traité avec succès"]], ["Rejetés", c["rejeté"]],
+  ].map(([l,v]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-l">${l}</div></div>`).join("");
+}
+
+function renderMap(){
+  if(!map){
+    map = L.map("map").setView([16.5, -2.5], 5); // Mali
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:"© OpenStreetMap", maxZoom:19 }).addTo(map);
+    markersLayer = L.layerGroup().addTo(map);
+  }
+  markersLayer.clearLayers();
+  const pts = reports.filter(r => r.latitude!=null && r.longitude!=null);
+  pts.forEach(r => {
+    const m = L.marker([r.latitude, r.longitude]);
+    m.bindPopup(`<b>${CATS[r.categorie]||r.categorie}</b><br>${r.status}<br>N° ${r.tracking_number}`);
+    m.on("click", () => select(r.id));
+    markersLayer.addLayer(m);
+  });
+  if(pts.length){
+    map.fitBounds(L.featureGroup(pts.map(r=>L.marker([r.latitude,r.longitude]))).getBounds().pad(0.25));
+  }
+  setTimeout(() => map.invalidateSize(), 120);
 }
 
 function renderFilters(){

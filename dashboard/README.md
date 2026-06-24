@@ -32,6 +32,10 @@ where id = (select id from auth.users where email = 'agent@exemple.com');
 Institutions disponibles : `police`, `gendarmerie`, `protection_civile`, `garde_nationale`, `edm`, `autre`.
 Pour un super-admin (voit tout) : `set role = 'admin'`.
 
-## Limites actuelles / suite
-- **Carte** : pour l'instant un lien Google Maps ; carte interactive à venir.
-- **Cible production** : migration vers une vraie app **Next.js** (auth SSO, statistiques, multi-rôles) — ce fichier statique valide le workflow (pilote).
+## Inclus
+- **Statistiques** (total / en cours / traités / rejetés) en en-tête.
+- **Carte interactive** (Leaflet + OpenStreetMap, sans clé API) : un marqueur par signalement géolocalisé ; clic = sélection.
+
+## Cible production
+Migration vers une vraie app **Next.js** (auth SSO, multi-rôles, stats avancées,
+export) — ce fichier statique valide le workflow (pilote).
