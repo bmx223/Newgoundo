@@ -69,16 +69,12 @@
     <p class="muted">Espace de traitement — réservé aux agents.</p>
     <div id="loginErr" class="err hidden"></div>
     <div id="loginMsg" class="msg hidden"></div>
-    <div id="step1">
-      <label>Adresse e-mail professionnelle</label>
-      <input id="email" type="email" placeholder="agent@exemple.com" autocomplete="email" />
-      <button class="btn-primary" style="margin-top:14px;width:100%" onclick="sendCode()">Recevoir le code</button>
-    </div>
-    <div id="step2" class="hidden">
-      <label>Code reçu par e-mail</label>
-      <input id="code" inputmode="numeric" maxlength="10" placeholder="Code à 6–8 chiffres" />
-      <button class="btn-primary" style="margin-top:14px;width:100%" onclick="verifyCode()">Se connecter</button>
-    </div>
+    <label>Adresse e-mail</label>
+    <input id="email" type="email" placeholder="agent@exemple.com" autocomplete="email" />
+    <label style="display:block;margin-top:12px">Mot de passe</label>
+    <input id="password" type="password" placeholder="••••••••" autocomplete="current-password"
+           onkeydown="if(event.key==='Enter')login()" />
+    <button class="btn-primary" style="margin-top:16px;width:100%" onclick="login()">Se connecter</button>
   </div>
 </div>
 
@@ -128,20 +124,12 @@ const fmt = (iso) => iso ? new Date(iso).toLocaleString("fr-FR",{day:"2-digit",m
 function showErr(m){ const e=$("loginErr"); e.textContent=m; e.classList.remove("hidden"); }
 function showMsg(m){ const e=$("loginMsg"); e.textContent=m; e.classList.remove("hidden"); }
 
-async function sendCode(){
+async function login(){
   const email = $("email").value.trim().toLowerCase();
-  if(!email){ showErr("Saisissez votre e-mail."); return; }
+  const password = $("password").value;
+  if(!email || !password){ showErr("Saisissez votre e-mail et mot de passe."); return; }
   $("loginErr").classList.add("hidden");
-  const { error } = await sb.auth.signInWithOtp({ email });
-  if(error){ showErr(error.message); return; }
-  showMsg("Un code a été envoyé à votre e-mail.");
-  $("step1").classList.add("hidden"); $("step2").classList.remove("hidden");
-}
-
-async function verifyCode(){
-  const email = $("email").value.trim().toLowerCase();
-  const token = $("code").value.trim();
-  const { error } = await sb.auth.verifyOtp({ email, token, type:"email" });
+  const { error } = await sb.auth.signInWithPassword({ email, password });
   if(error){ showErr(error.message); return; }
   await boot();
 }
@@ -150,7 +138,7 @@ async function boot(){
   const { data:{ user } } = await sb.auth.getUser();
   if(!user){ $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden"); return; }
 
-  const { data:prof } = await sb.from("profiles").select("role, institution_id").eq("id", user.id).maybeSingle();
+  const { data:prof } = await sb.from("profiles").select("role, institution_id, full_name").eq("id", user.id).maybeSingle();
   if(!prof || (prof.role!=="agent" && prof.role!=="admin")){
     $("loginView").classList.remove("hidden"); $("appView").classList.add("hidden");
     showErr("Accès réservé aux agents. Votre compte n'a pas le rôle requis.");
@@ -162,7 +150,8 @@ async function boot(){
     const { data:inst } = await sb.from("institutions").select("name").eq("id", prof.institution_id).maybeSingle();
     if(inst) instName = inst.name;
   }
-  $("who").textContent = `${user.email} · ${instName}`;
+  const displayName = prof.full_name || user.email;
+  $("who").textContent = `${displayName} · ${instName}`;
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
   renderFilters();
   await loadReports();

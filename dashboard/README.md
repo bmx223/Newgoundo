@@ -5,7 +5,7 @@ institutions (Police, Gendarmerie, Protection Civile, Garde Nationale, EDM).
 Branchée sur le **même backend Supabase** que l'app citoyenne.
 
 ## Ce qu'elle fait (Milestone 1)
-- Connexion **agent par e-mail** (OTP)
+- Connexion **agent par e-mail + mot de passe**
 - **Liste** des signalements de l'institution de l'agent (filtrée automatiquement par la RLS)
 - **Détail** : catégorie, gravité, description, repère, coordonnées (lien carte), timeline de suivi
 - **Changer le statut** (en cours / traité / rejeté) → déclenche la **notification au citoyen**
@@ -22,8 +22,9 @@ C'est un fichier statique autonome (aucun build). Trois options :
 La clé Supabase intégrée est la clé **publique** (`publishable`) — sans danger côté client ; la sécurité réelle est assurée par la RLS.
 
 ## Créer un compte agent
-1. La personne se connecte **une fois** via le dashboard (ou l'app) avec son e-mail → son profil est créé.
-2. Un admin lui attribue le rôle + l'institution (Supabase → SQL Editor) :
+1. Dans **Supabase → Authentication → Providers**, vérifier que **Email** est activé et que *"Confirm email"* est désactivé (ou que vous gérez la confirmation).
+2. Dans **Supabase → Authentication → Users → Add user**, créer le compte avec l'e-mail et un mot de passe (≥ 6 caractères).
+3. Attribuer le rôle + l'institution dans le SQL Editor :
 ```sql
 update public.profiles
 set role = 'agent', institution_id = 'protection_civile'
