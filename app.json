@@ -73,7 +73,8 @@
           "microphonePermission": "GOUNDO utilise le microphone pour joindre un message vocal à vos signalements."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-font"
     ],
     "extra": {
       "router": {},
