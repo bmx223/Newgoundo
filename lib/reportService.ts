@@ -39,9 +39,18 @@ async function isOnline(): Promise<boolean> {
 // -----------------------------------------------------------------------------
 // Médias
 // -----------------------------------------------------------------------------
-async function uriToBlob(uri: string): Promise<Blob> {
-  const response = await fetch(uri);
-  return response.blob();
+/**
+ * Lit un fichier local (URI `file:`/`content:`) en octets.
+ *
+ * `fetch(uri).blob()` est défaillant sous React Native/Hermes pour les URI
+ * locaux (blob vide ou « Network request failed ») : l'upload partait donc
+ * sans contenu. On lit les octets via `expo-file-system` (API v54), ce qui est
+ * fiable. `require` paresseux pour ne pas charger le module natif sous Jest
+ * (les uploads court-circuitent en mode démo avant d'arriver ici).
+ */
+async function readFileBytes(uri: string): Promise<Uint8Array> {
+  const { File } = require('expo-file-system') as typeof import('expo-file-system');
+  return new File(uri).bytes();
 }
 
 const MEDIA_BUCKET = 'denonciations';
@@ -61,11 +70,11 @@ export async function uploadDenonciationMedia(
   if (isDemo) return imageUri; // rendu local en démo
 
   const fileName = `${denonciationId}-${Date.now()}.jpg`;
-  const blob = await uriToBlob(imageUri);
+  const bytes = await readFileBytes(imageUri);
 
   const { error } = await supabase.storage
     .from(MEDIA_BUCKET)
-    .upload(fileName, blob, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
+    .upload(fileName, bytes, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
   if (error) throw error;
 
   return fileName;
@@ -83,11 +92,11 @@ export async function uploadDenonciationAudio(
   if (isDemo) return audioUri; // rendu local en démo
 
   const fileName = `${denonciationId}-audio-${Date.now()}.m4a`;
-  const blob = await uriToBlob(audioUri);
+  const bytes = await readFileBytes(audioUri);
 
   const { error } = await supabase.storage
     .from(MEDIA_BUCKET)
-    .upload(fileName, blob, { contentType: 'audio/m4a', cacheControl: '3600', upsert: false });
+    .upload(fileName, bytes, { contentType: 'audio/m4a', cacheControl: '3600', upsert: false });
   if (error) throw error;
 
   return fileName;
