@@ -184,12 +184,16 @@ create trigger trg_on_auth_user_created after insert on auth.users
 -- Ajout automatique d'un événement de timeline à chaque changement de statut
 -- security definer : la timeline est générée par le système, elle doit
 -- contourner la RLS de denonciation_events (qui n'autorise que la lecture).
+-- Note libre que l'agent attache à un changement de statut (motif, action menée) ;
+-- reprise comme message de l'évènement de timeline (donc visible par le citoyen).
+alter table public.denonciations add column if not exists agent_note text;
+
 create or replace function public.log_denonciation_status()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if (tg_op = 'INSERT') or (new.status is distinct from old.status) then
     insert into public.denonciation_events (denonciation_id, status, message)
-    values (new.id, new.status, null);
+    values (new.id, new.status, new.agent_note);
   end if;
   return new;
 end $$;

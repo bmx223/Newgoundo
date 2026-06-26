@@ -58,6 +58,18 @@
   .stat-v { font-size:26px; font-weight:800; color:var(--teal); }
   .stat-l { font-size:12px; color:var(--muted); font-weight:600; margin-top:2px; }
   #map { height:320px; border-radius:14px; border:1px solid var(--border); margin-bottom:18px; z-index:0; }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .toolbar input, .toolbar select { width:auto; margin-top:0; flex:0 0 auto; }
+  .toolbar .search { flex:1 1 220px; min-width:160px; }
+  .btn-sm { background:#fff; border:1px solid var(--border); color:var(--text); padding:9px 12px; font-size:13px; }
+  .btn-sm:hover { border-color:var(--teal); color:var(--teal); }
+  .item { border-left:4px solid transparent; }
+  .item.g-haute  { border-left-color:var(--danger); }
+  .item.g-moyenne{ border-left-color:var(--warn); }
+  .item.g-basse  { border-left-color:var(--ok); }
+  .gdot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .gdot.g-haute{ background:var(--danger); } .gdot.g-moyenne{ background:var(--warn); } .gdot.g-basse{ background:var(--ok); }
+  textarea { font:inherit; width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-top:6px; resize:vertical; min-height:64px; }
 </style>
 </head>
 <body>
@@ -90,6 +102,18 @@
   <div class="wrap">
     <div class="stats" id="stats"></div>
     <div id="map"></div>
+    <div class="toolbar">
+      <input class="search" id="search" type="search" placeholder="🔎 Rechercher (n° de suivi, mot-clé, repère)…" oninput="renderList()" />
+      <select id="catFilter" onchange="renderList()"></select>
+      <select id="gravFilter" onchange="renderList()">
+        <option value="all">Toute gravité</option>
+        <option value="haute">🔴 Haute</option>
+        <option value="moyenne">🟠 Moyenne</option>
+        <option value="basse">🟢 Basse</option>
+      </select>
+      <button class="btn-sm" onclick="loadReports()" title="Actualiser">🔄 Actualiser</button>
+      <button class="btn-sm" onclick="exportCSV()" title="Exporter en CSV">⬇️ CSV</button>
+    </div>
     <div class="filters" id="filters"></div>
     <div class="grid">
       <div>
@@ -113,7 +137,11 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const CATS = { fire:"🔥 Incendie", flood:"🌊 Inondation", accident:"🚗 Accident", power:"⚡ Panne", security:"🛡️ Sécurité", other:"📂 Autre" };
 const STATUSES = ["en cours","traité avec succès","rejeté"];
 const STATUS_CLASS = { "en cours":"b-encours", "traité avec succès":"b-traite", "rejeté":"b-rejete" };
+const STATUS_COLOR = { "en cours":"#0EA5E9", "traité avec succès":"#10B981", "rejeté":"#94A3B8" };
 const FILTERS = [["all","Tous"],["en cours","En cours"],["traité avec succès","Traités"],["rejeté","Rejetés"]];
+// Ordre de tri par priorité : la gravité haute remonte en tête de liste.
+const GRAVITE_RANK = { haute:0, moyenne:1, basse:2 };
+const gravClass = (g) => GRAVITE_RANK[g]!==undefined ? `g-${g}` : "";
 
 let profile = null, reports = [], filter = "all", selectedId = null;
 
@@ -153,6 +181,8 @@ async function boot(){
   const displayName = prof.full_name || user.email;
   $("who").textContent = `${displayName} · ${instName}`;
   $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
+  $("catFilter").innerHTML = `<option value="all">Toute catégorie</option>` +
+    Object.entries(CATS).map(([k,l]) => `<option value="${k}">${l}</option>`).join("");
   renderFilters();
   await loadReports();
 }
@@ -186,13 +216,15 @@ function renderMap(){
   markersLayer.clearLayers();
   const pts = reports.filter(r => r.latitude!=null && r.longitude!=null);
   pts.forEach(r => {
-    const m = L.marker([r.latitude, r.longitude]);
-    m.bindPopup(`<b>${CATS[r.categorie]||r.categorie}</b><br>${r.status}<br>N° ${r.tracking_number}`);
+    const m = L.circleMarker([r.latitude, r.longitude], {
+      radius:8, color:"#fff", weight:2, fillColor:STATUS_COLOR[r.status]||"#0EA5E9", fillOpacity:0.9,
+    });
+    m.bindPopup(`<b>${CATS[r.categorie]||r.categorie}</b><br>${r.status} · gravité ${r.gravite||"—"}<br>N° ${r.tracking_number}`);
     m.on("click", () => select(r.id));
     markersLayer.addLayer(m);
   });
   if(pts.length){
-    map.fitBounds(L.featureGroup(pts.map(r=>L.marker([r.latitude,r.longitude]))).getBounds().pad(0.25));
+    map.fitBounds(L.latLngBounds(pts.map(r=>[r.latitude,r.longitude])).pad(0.25));
   }
   setTimeout(() => map.invalidateSize(), 120);
 }
@@ -204,16 +236,28 @@ function renderFilters(){
 function setFilter(k){ filter=k; renderFilters(); renderList(); }
 
 function renderList(){
-  const items = reports.filter(r => filter==="all" || r.status===filter);
+  const q = ($("search").value||"").trim().toLowerCase();
+  const cat = $("catFilter").value, grav = $("gravFilter").value;
+  const items = reports
+    .filter(r => filter==="all" || r.status===filter)
+    .filter(r => cat==="all" || r.categorie===cat)
+    .filter(r => grav==="all" || r.gravite===grav)
+    .filter(r => !q || [r.tracking_number, r.description, r.repere_local]
+      .some(v => (v||"").toLowerCase().includes(q)))
+    // tri : gravité haute d'abord, puis plus récent en premier
+    .sort((a,b) => (GRAVITE_RANK[a.gravite]??9) - (GRAVITE_RANK[b.gravite]??9)
+      || new Date(b.created_at) - new Date(a.created_at));
   $("listEmpty").classList.toggle("hidden", items.length>0);
+  $("listEmpty").textContent = (q||cat!=="all"||grav!=="all")
+    ? "Aucun signalement ne correspond à votre recherche." : "Aucun signalement pour votre institution.";
   $("list").innerHTML = items.map(r => `
-    <div class="item ${selectedId===r.id?'sel':''}" onclick="select('${r.id}')">
+    <div class="item ${gravClass(r.gravite)} ${selectedId===r.id?'sel':''}" onclick="select('${r.id}')">
       <div class="top">
         <span class="title">${esc(CATS[r.categorie]||r.categorie||"—")}</span>
         <span class="badge ${STATUS_CLASS[r.status]||''}">${esc(r.status)}</span>
       </div>
       <div class="desc">${esc((r.description||"Sans description").slice(0,90))}</div>
-      <div class="meta">N° ${esc(r.tracking_number)} · ${fmt(r.created_at)}</div>
+      <div class="meta"><span class="gdot ${gravClass(r.gravite)}"></span>${esc(r.gravite||"—")} · N° ${esc(r.tracking_number)} · ${fmt(r.created_at)}</div>
     </div>`).join("");
 }
 
@@ -269,18 +313,42 @@ async function select(id){
     <div class="timeline">${evHtml}</div>
     <h3 style="margin:18px 0 6px">Mettre à jour le statut</h3>
     <select id="newStatus">${STATUSES.map(s=>`<option value="${s}" ${s===r.status?'selected':''}>${s}</option>`).join("")}</select>
+    <textarea id="agentNote" placeholder="Note pour le citoyen (motif, action menée)… — apparaîtra dans son suivi"></textarea>
     <button class="btn-primary" style="margin-top:12px;width:100%" onclick="updateStatus('${r.id}')">Enregistrer</button>
     <div id="updMsg" class="muted" style="margin-top:8px"></div>`;
 }
 
 async function updateStatus(id){
   const newStatus = $("newStatus").value;
+  const note = ($("agentNote").value||"").trim();
   $("updMsg").textContent = "Enregistrement…";
-  const { error } = await sb.from("denonciations").update({ status:newStatus }).eq("id", id);
+  // agent_note est repris comme message de l'évènement de timeline (trigger).
+  const patch = { status:newStatus, agent_note: note || null };
+  const { error } = await sb.from("denonciations").update(patch).eq("id", id);
   if(error){ $("updMsg").textContent = "Erreur : "+error.message; return; }
   $("updMsg").textContent = "✓ Statut mis à jour — le citoyen sera notifié.";
   await loadReports();
   await select(id);
+}
+
+// Export CSV de la liste courante (respecte les filtres appliqués).
+function exportCSV(){
+  const q = ($("search").value||"").trim().toLowerCase();
+  const cat = $("catFilter").value, grav = $("gravFilter").value;
+  const rows = reports
+    .filter(r => filter==="all" || r.status===filter)
+    .filter(r => cat==="all" || r.categorie===cat)
+    .filter(r => grav==="all" || r.gravite===grav)
+    .filter(r => !q || [r.tracking_number, r.description, r.repere_local].some(v => (v||"").toLowerCase().includes(q)));
+  const cols = ["tracking_number","categorie","gravite","status","repere_local","latitude","longitude","created_at"];
+  const cell = (v) => `"${String(v??"").replace(/"/g,'""')}"`;
+  const csv = [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\r\n");
+  const blob = new Blob(["﻿"+csv], { type:"text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `goundo-signalements-${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 async function signOut(){ await sb.auth.signOut(); location.reload(); }
