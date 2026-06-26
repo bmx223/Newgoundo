@@ -404,3 +404,24 @@ create policy "events_select_agent" on public.denonciation_events
   using (exists (select 1 from public.denonciations d join public.profiles p on p.id = auth.uid()
     where d.id = denonciation_id
       and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = d.institution_id))));
+
+-- Contact du citoyen auteur d'un signalement, exposé au back-office.
+-- security definer : lit auth.users (email) + profiles ; l'autorisation est
+-- vérifiée DANS la fonction — seul un admin, ou l'agent de l'institution
+-- concernée, obtient une ligne. Les autres reçoivent un résultat vide.
+create or replace function public.denonciation_reporter(p_denonciation_id uuid)
+returns table(email text, phone_number text, full_name text)
+language sql security definer set search_path = public as $$
+  select u.email::text, p.phone_number, p.full_name
+  from public.denonciations d
+  join public.profiles me on me.id = auth.uid()
+  left join auth.users u on u.id = d.user_id
+  left join public.profiles p on p.id = d.user_id
+  where d.id = p_denonciation_id
+    and (
+      me.role = 'admin'
+      or (me.role = 'agent' and me.institution_id = d.institution_id)
+    );
+$$;
+revoke all on function public.denonciation_reporter(uuid) from public, anon;
+grant execute on function public.denonciation_reporter(uuid) to authenticated;
