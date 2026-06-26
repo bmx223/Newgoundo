@@ -315,7 +315,12 @@ async function select(id){
     <select id="newStatus">${STATUSES.map(s=>`<option value="${s}" ${s===r.status?'selected':''}>${s}</option>`).join("")}</select>
     <textarea id="agentNote" placeholder="Note pour le citoyen (motif, action menée)… — apparaîtra dans son suivi"></textarea>
     <button class="btn-primary" style="margin-top:12px;width:100%" onclick="updateStatus('${r.id}')">Enregistrer</button>
-    <div id="updMsg" class="muted" style="margin-top:8px"></div>`;
+    <div id="updMsg" class="muted" style="margin-top:8px"></div>
+
+    <h3 style="margin:18px 0 6px">Message au citoyen</h3>
+    <textarea id="agentMsg" placeholder="Ex. « Votre signalement a bien été pris en compte, une équipe intervient. »"></textarea>
+    <button class="btn-primary" style="margin-top:12px;width:100%" onclick="sendMessage('${r.id}')">📨 Envoyer au citoyen</button>
+    <div id="msgMsg" class="muted" style="margin-top:8px"></div>`;
 }
 
 async function updateStatus(id){
@@ -329,6 +334,17 @@ async function updateStatus(id){
   $("updMsg").textContent = "✓ Statut mis à jour — le citoyen sera notifié.";
   await loadReports();
   await select(id);
+}
+
+// Palier 1 messagerie : envoie un message écrit au citoyen (timeline + notification).
+async function sendMessage(id){
+  const msg = ($("agentMsg").value||"").trim();
+  if(!msg){ $("msgMsg").textContent = "Saisissez un message."; return; }
+  $("msgMsg").textContent = "Envoi…";
+  const { error } = await sb.rpc("agent_send_message", { p_denonciation_id: id, p_message: msg });
+  if(error){ $("msgMsg").textContent = "Erreur : "+error.message; return; }
+  await select(id); // rafraîchit la timeline (le message y apparaît)
+  const mm = $("msgMsg"); if(mm) mm.textContent = "✓ Message envoyé — le citoyen est notifié.";
 }
 
 // Export CSV de la liste courante (respecte les filtres appliqués).

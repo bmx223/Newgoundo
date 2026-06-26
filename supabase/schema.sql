@@ -429,3 +429,44 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.denonciation_reporter(uuid) from public, anon;
 grant execute on function public.denonciation_reporter(uuid) to authenticated;
+
+-- Messagerie (palier 1) : un agent envoie un message écrit au citoyen à tout
+-- moment. Le message est tracé dans la timeline (statut inchangé) ET crée une
+-- notification (cloche + inbox). security definer ; autorisation vérifiée dedans.
+create or replace function public.agent_send_message(p_denonciation_id uuid, p_message text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+  v_inst  text;
+  v_msg   text := nullif(trim(p_message), '');
+begin
+  if v_msg is null then
+    raise exception 'Message vide';
+  end if;
+
+  select user_id, institution_id into v_owner, v_inst
+  from public.denonciations where id = p_denonciation_id;
+
+  if v_owner is null then
+    raise exception 'Signalement introuvable';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles me
+    where me.id = auth.uid()
+      and (me.role = 'admin' or (me.role = 'agent' and me.institution_id = v_inst))
+  ) then
+    raise exception 'Non autorise';
+  end if;
+
+  insert into public.denonciation_events (denonciation_id, status, message)
+  select id, status, v_msg from public.denonciations where id = p_denonciation_id;
+
+  insert into public.notifications (user_id, titre, corps, data, lue)
+  values (v_owner, 'Message de votre agent', v_msg,
+          jsonb_build_object('denonciation_id', p_denonciation_id, 'type', 'agent_message'),
+          false);
+end $$;
+revoke all on function public.agent_send_message(uuid, text) from public, anon;
+grant execute on function public.agent_send_message(uuid, text) to authenticated;
