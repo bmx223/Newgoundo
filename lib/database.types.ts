@@ -149,6 +149,32 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['notifications']['Insert']>;
         Relationships: [];
       };
+      vehicules: {
+        Row: {
+          id: string;
+          user_id: string;
+          marque: string;
+          modele: string;
+          numero_chassis: string | null;
+          numero_immatriculation: string | null;
+          date_expiration_vignette: string | null;
+          photo_url: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          marque: string;
+          modele: string;
+          numero_chassis?: string | null;
+          numero_immatriculation?: string | null;
+          date_expiration_vignette?: string | null;
+          photo_url?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['vehicules']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

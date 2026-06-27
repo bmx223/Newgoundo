@@ -1,0 +1,200 @@
+/**
+ * Carte de contrôle d'un véhicule : affiche le VIN et la plaque EN GRAND pour
+ * un contrôle routier, lisible même HORS-LIGNE (données + photo servies depuis
+ * le cache local). Permet aussi de supprimer le véhicule.
+ */
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  ActivityIndicator,
+  Alert,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { fetchVehiculeById, deleteVehicule, getVehiculePhotoUri, Vehicule } from '../../lib/vehiculeService';
+import { cancelVignetteReminders } from '../../lib/vehicleReminders';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
+
+const formatDate = (iso: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+};
+
+const isExpired = (iso: string | null) => {
+  if (!iso) return false;
+  const d = new Date(`${iso}T23:59:59`);
+  return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
+};
+
+export default function VehiculeDetailScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+
+  const [vehicule, setVehicule] = useState<Vehicule | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        const v = await fetchVehiculeById(String(id));
+        if (!active) return;
+        setVehicule(v);
+        setLoading(false);
+        if (v) setPhotoUri(await getVehiculePhotoUri(v));
+      })();
+      return () => {
+        active = false;
+      };
+    }, [id])
+  );
+
+  const performDelete = async () => {
+    await cancelVignetteReminders(String(id));
+    await deleteVehicule(String(id));
+    router.back();
+  };
+
+  const confirmDelete = () => {
+    const msg = 'Supprimer définitivement ce véhicule ?';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(msg)) performDelete();
+      return;
+    }
+    Alert.alert('Supprimer', msg, [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Supprimer', style: 'destructive', onPress: performDelete },
+    ]);
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Retour">
+          <Text style={styles.back}>‹ Retour</Text>
+        </TouchableOpacity>
+        <Text style={styles.title}>Contrôle</Text>
+        <View style={{ width: 60 }} />
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
+      ) : !vehicule ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>Véhicule introuvable.</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content}>
+          {/* Carte de contrôle : VIN + plaque mis en avant */}
+          <View style={styles.controlCard}>
+            <Text style={styles.vehName}>{vehicule.marque} {vehicule.modele}</Text>
+
+            <Text style={styles.bigLabel}>NUMÉRO DE CHÂSSIS (VIN)</Text>
+            <Text style={styles.bigValue} selectable>{vehicule.numero_chassis || '—'}</Text>
+
+            <Text style={[styles.bigLabel, { marginTop: spacing.lg }]}>IMMATRICULATION</Text>
+            <Text style={styles.plate} selectable>{vehicule.numero_immatriculation || '—'}</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Vignette</Text>
+            <Text style={[styles.infoValue, isExpired(vehicule.date_expiration_vignette) && { color: colors.danger }]}>
+              {formatDate(vehicule.date_expiration_vignette)}
+              {isExpired(vehicule.date_expiration_vignette) ? '  ⚠️ expirée' : ''}
+            </Text>
+          </View>
+
+          <Text style={styles.proofLabel}>Preuve de propriété</Text>
+          {photoUri ? (
+            <Image source={{ uri: photoUri }} style={styles.proof} accessibilityLabel="Preuve de propriété" />
+          ) : (
+            <View style={styles.noProof}>
+              <Text style={styles.noProofText}>Aucune preuve enregistrée</Text>
+            </View>
+          )}
+
+          <TouchableOpacity style={styles.deleteBtn} onPress={confirmDelete} accessibilityRole="button">
+            <Text style={styles.deleteText}>Supprimer ce véhicule</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const makeStyles = (colors: Palette, typography: Typography) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.md,
+    },
+    back: { fontSize: 16, color: colors.primary, fontWeight: '600', width: 60 },
+    title: { ...typography.h3 },
+    content: { padding: spacing.xl, paddingBottom: 40 },
+    empty: { alignItems: 'center', paddingVertical: spacing.xxxl },
+    emptyText: { ...typography.caption },
+    controlCard: {
+      backgroundColor: colors.primary,
+      borderRadius: radius.xxl,
+      padding: spacing.xxl,
+      ...shadows.lg,
+    },
+    vehName: { fontSize: 18, fontWeight: '800', color: colors.white, marginBottom: spacing.lg },
+    bigLabel: { fontSize: 11, fontWeight: '700', color: 'rgba(255,255,255,0.8)', letterSpacing: 1 },
+    bigValue: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.white,
+      letterSpacing: 1,
+      marginTop: 4,
+      fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    },
+    plate: {
+      fontSize: 30,
+      fontWeight: '900',
+      color: colors.white,
+      letterSpacing: 2,
+      marginTop: 4,
+    },
+    infoRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginTop: spacing.lg,
+    },
+    infoLabel: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+    infoValue: { fontSize: 14, fontWeight: '700', color: colors.text },
+    proofLabel: { ...typography.label, textTransform: 'uppercase', marginTop: spacing.xl, marginBottom: spacing.sm },
+    proof: { width: '100%', height: 240, borderRadius: radius.lg, resizeMode: 'cover' },
+    noProof: {
+      height: 120,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderStyle: 'dashed',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    noProofText: { ...typography.caption },
+    deleteBtn: { alignItems: 'center', marginTop: spacing.xxl, padding: spacing.md },
+    deleteText: { color: colors.danger, fontSize: 14, fontWeight: '600' },
+  });

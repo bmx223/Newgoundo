@@ -470,3 +470,57 @@ begin
 end $$;
 revoke all on function public.agent_send_message(uuid, text) from public, anon;
 grant execute on function public.agent_send_message(uuid, text) to authenticated;
+
+-- =============================================================================
+-- MON VÉHICULE — preuves de propriété (contrôles routiers)
+-- =============================================================================
+create table if not exists public.vehicules (
+  id                       uuid primary key default gen_random_uuid(),
+  user_id                  uuid not null references public.profiles(id) on delete cascade,
+  marque                   text not null,
+  modele                   text not null,
+  numero_chassis           text,           -- VIN
+  numero_immatriculation   text,           -- plaque
+  date_expiration_vignette date,
+  photo_url                text,           -- chemin de stockage (bucket privé)
+  created_at               timestamptz not null default now(),
+  updated_at               timestamptz not null default now()
+);
+create index if not exists vehicules_user_id_idx on public.vehicules(user_id);
+
+drop trigger if exists trg_vehicules_updated_at on public.vehicules;
+create trigger trg_vehicules_updated_at before update on public.vehicules
+  for each row execute function public.set_updated_at();
+
+alter table public.vehicules enable row level security;
+
+drop policy if exists "vehicules_select_own" on public.vehicules;
+create policy "vehicules_select_own" on public.vehicules
+  for select to authenticated using (user_id = auth.uid());
+drop policy if exists "vehicules_insert_own" on public.vehicules;
+create policy "vehicules_insert_own" on public.vehicules
+  for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "vehicules_update_own" on public.vehicules;
+create policy "vehicules_update_own" on public.vehicules
+  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "vehicules_delete_own" on public.vehicules;
+create policy "vehicules_delete_own" on public.vehicules
+  for delete to authenticated using (user_id = auth.uid());
+
+-- Bucket PRIVÉ dédié : nommage "{user_id}/..." -> left(name,36) = uid propriétaire.
+insert into storage.buckets (id, name, public)
+values ('vehicules', 'vehicules', false)
+on conflict (id) do nothing;
+
+drop policy if exists "veh_media_insert_own" on storage.objects;
+create policy "veh_media_insert_own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'vehicules' and (left(name, 36))::uuid = auth.uid());
+drop policy if exists "veh_media_read_own" on storage.objects;
+create policy "veh_media_read_own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'vehicules' and (left(name, 36))::uuid = auth.uid());
+drop policy if exists "veh_media_delete_own" on storage.objects;
+create policy "veh_media_delete_own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'vehicules' and (left(name, 36))::uuid = auth.uid());

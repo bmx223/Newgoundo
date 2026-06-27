@@ -60,6 +60,8 @@ function RootNavigator() {
         <Stack.Screen name="confirmation" />
         <Stack.Screen name="legal" />
         <Stack.Screen name="notifications" />
+        <Stack.Screen name="vehicules/index" />
+        <Stack.Screen name="vehicules/[id]" />
       </Stack>
     </>
   );
