@@ -159,8 +159,8 @@ export interface Database {
           numero_chassis: string | null;
           numero_immatriculation: string | null;
           numero_proprietaire: string | null;
-          date_expiration_vignette: string | null;
           photo_url: string | null;
+          photo_identite_url: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -173,8 +173,8 @@ export interface Database {
           numero_chassis?: string | null;
           numero_immatriculation?: string | null;
           numero_proprietaire?: string | null;
-          date_expiration_vignette?: string | null;
           photo_url?: string | null;
+          photo_identite_url?: string | null;
         };
         Update: Partial<Database['public']['Tables']['vehicules']['Insert']>;
         Relationships: [];

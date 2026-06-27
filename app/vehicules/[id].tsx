@@ -21,25 +21,13 @@ import {
   fetchVehiculeById,
   deleteVehicule,
   getVehiculePhotoUri,
+  getVehiculeIdentiteUri,
   vehiculeTypeEmoji,
   vehiculeTypeLabel,
   Vehicule,
 } from '../../lib/vehiculeService';
-import { cancelVignetteReminders } from '../../lib/vehicleReminders';
 import { VehiculeForm } from '../../components/VehiculeForm';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
-
-const formatDate = (iso: string | null) => {
-  if (!iso) return '—';
-  const d = new Date(`${iso}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
-};
-
-const isExpired = (iso: string | null) => {
-  if (!iso) return false;
-  const d = new Date(`${iso}T23:59:59`);
-  return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
-};
 
 export default function VehiculeDetailScreen() {
   const router = useRouter();
@@ -49,6 +37,7 @@ export default function VehiculeDetailScreen() {
 
   const [vehicule, setVehicule] = useState<Vehicule | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [identiteUri, setIdentiteUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
 
@@ -56,7 +45,10 @@ export default function VehiculeDetailScreen() {
     const v = await fetchVehiculeById(String(id));
     setVehicule(v);
     setLoading(false);
-    if (v) setPhotoUri(await getVehiculePhotoUri(v));
+    if (v) {
+      setPhotoUri(await getVehiculePhotoUri(v));
+      setIdentiteUri(await getVehiculeIdentiteUri(v));
+    }
   }, [id]);
 
   useFocusEffect(
@@ -67,7 +59,10 @@ export default function VehiculeDetailScreen() {
         if (!active) return;
         setVehicule(v);
         setLoading(false);
-        if (v) setPhotoUri(await getVehiculePhotoUri(v));
+        if (v) {
+          setPhotoUri(await getVehiculePhotoUri(v));
+          setIdentiteUri(await getVehiculeIdentiteUri(v));
+        }
       })();
       return () => {
         active = false;
@@ -76,7 +71,6 @@ export default function VehiculeDetailScreen() {
   );
 
   const performDelete = async () => {
-    await cancelVignetteReminders(String(id));
     await deleteVehicule(String(id));
     router.back();
   };
@@ -139,14 +133,6 @@ export default function VehiculeDetailScreen() {
             </View>
           ) : null}
 
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Vignette</Text>
-            <Text style={[styles.infoValue, isExpired(vehicule.date_expiration_vignette) && { color: colors.danger }]}>
-              {formatDate(vehicule.date_expiration_vignette)}
-              {isExpired(vehicule.date_expiration_vignette) ? '  ⚠️ expirée' : ''}
-            </Text>
-          </View>
-
           <Text style={styles.proofLabel}>Preuve de propriété</Text>
           {photoUri ? (
             <Image source={{ uri: photoUri }} style={styles.proof} accessibilityLabel="Preuve de propriété" />
@@ -155,6 +141,13 @@ export default function VehiculeDetailScreen() {
               <Text style={styles.noProofText}>Aucune preuve enregistrée</Text>
             </View>
           )}
+
+          {identiteUri ? (
+            <>
+              <Text style={styles.proofLabel}>Pièce d'identité du propriétaire</Text>
+              <Image source={{ uri: identiteUri }} style={styles.proof} accessibilityLabel="Pièce d'identité du propriétaire" />
+            </>
+          ) : null}
 
           <TouchableOpacity style={styles.editBtn} onPress={() => setEditing(true)} accessibilityRole="button">
             <Text style={styles.editText}>✎ Modifier</Text>

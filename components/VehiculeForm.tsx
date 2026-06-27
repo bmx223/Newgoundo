@@ -1,6 +1,7 @@
 /**
- * Formulaire d'enregistrement d'un véhicule (preuve de propriété).
- * Photo de la facture / certificat de cession via expo-image-picker.
+ * Formulaire d'enregistrement / édition d'un véhicule (moto, tricycle…).
+ * Deux photos via expo-image-picker : preuve de propriété (facture / certificat
+ * de cession) et, facultative, pièce d'identité du propriétaire.
  * Aligné sur les conventions GOUNDO : makeStyles(colors, typography), Button.
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -21,18 +22,16 @@ import {
   saveVehicule,
   updateVehicule,
   getVehiculePhotoUri,
+  getVehiculeIdentiteUri,
   VEHICULE_TYPES,
   Vehicule,
 } from '../lib/vehiculeService';
-import { scheduleVignetteReminder, cancelVignetteReminders } from '../lib/vehicleReminders';
 import { spacing, radius, useTheme, Palette, Typography } from '../theme';
 
 function notify(title: string, message: string) {
   if (Platform.OS === 'web') alert(`${title}\n${message}`);
   else Alert.alert(title, message);
 }
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function VehiculeForm({
   userId,
@@ -54,25 +53,28 @@ export function VehiculeForm({
   const [chassis, setChassis] = useState(vehicule?.numero_chassis ?? '');
   const [immatriculation, setImmatriculation] = useState(vehicule?.numero_immatriculation ?? '');
   const [proprietaire, setProprietaire] = useState(vehicule?.numero_proprietaire ?? '');
-  const [vignette, setVignette] = useState(vehicule?.date_expiration_vignette ?? '');
-  const [photoUri, setPhotoUri] = useState<string | null>(null); // nouvelle photo choisie
-  const [existingPhoto, setExistingPhoto] = useState<string | null>(null); // preuve déjà enregistrée
+
+  // Photos : nouvelle (choisie) + existante (mode édition).
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [existingPhoto, setExistingPhoto] = useState<string | null>(null);
+  const [identiteUri, setIdentiteUri] = useState<string | null>(null);
+  const [existingIdentite, setExistingIdentite] = useState<string | null>(null);
+
   const [saving, setSaving] = useState(false);
 
-  // En édition : résout la photo existante pour l'afficher (sans la re-téléverser).
+  // En édition : résout les photos existantes pour les afficher (sans re-téléverser).
   useEffect(() => {
     let active = true;
     if (vehicule) {
-      getVehiculePhotoUri(vehicule).then((uri) => {
-        if (active) setExistingPhoto(uri);
-      });
+      getVehiculePhotoUri(vehicule).then((uri) => active && setExistingPhoto(uri));
+      getVehiculeIdentiteUri(vehicule).then((uri) => active && setExistingIdentite(uri));
     }
     return () => {
       active = false;
     };
   }, [vehicule]);
 
-  const pickPhoto = async (fromCamera: boolean) => {
+  const pick = async (fromCamera: boolean, setter: (uri: string) => void) => {
     const perm = fromCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -83,20 +85,12 @@ export function VehiculeForm({
     const result = fromCamera
       ? await ImagePicker.launchCameraAsync({ quality: 0.7 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.7 });
-    if (!result.canceled && result.assets?.[0]) setPhotoUri(result.assets[0].uri);
-  };
-
-  const validate = (): string | null => {
-    if (!marque.trim()) return 'La marque est requise (ex. Jakarta, Téliman, Sanili…).';
-    if (vignette.trim() && !DATE_RE.test(vignette.trim()))
-      return "La date d'expiration doit être au format AAAA-MM-JJ.";
-    return null;
+    if (!result.canceled && result.assets?.[0]) setter(result.assets[0].uri);
   };
 
   const submit = async () => {
-    const err = validate();
-    if (err) {
-      notify('Champs requis', err);
+    if (!marque.trim()) {
+      notify('Champs requis', 'La marque est requise (ex. Jakarta, Téliman, Sanili…).');
       return;
     }
     setSaving(true);
@@ -109,17 +103,10 @@ export function VehiculeForm({
         numeroChassis: chassis.trim() || null,
         numeroImmatriculation: immatriculation.trim() || null,
         numeroProprietaire: proprietaire.trim() || null,
-        dateExpirationVignette: vignette.trim() || null,
         photoUri,
+        photoIdentiteUri: identiteUri,
       };
       const saved = isEdit ? await updateVehicule(vehicule!.id, payload) : await saveVehicule(payload);
-      // (Re)planifie ou annule le rappel de vignette selon la date.
-      if (saved.date_expiration_vignette) {
-        const label = `${saved.marque}${saved.modele ? ' ' + saved.modele : ''}`;
-        await scheduleVignetteReminder(saved.id, label, saved.date_expiration_vignette);
-      } else if (isEdit) {
-        await cancelVignetteReminders(saved.id);
-      }
       onSaved(saved);
     } catch (e: any) {
       notify('Échec', e?.message || "Impossible d'enregistrer le véhicule.");
@@ -150,6 +137,7 @@ export function VehiculeForm({
           })}
         </View>
       </Field>
+
       <Field label="Marque *" hint="Ex. Jakarta, Téliman, Sanili, Katakatani…">
         <TextInput style={styles.input} value={marque} onChangeText={setMarque} placeholder="Jakarta" placeholderTextColor={colors.textFaint} />
       </Field>
@@ -186,41 +174,22 @@ export function VehiculeForm({
           placeholderTextColor={colors.textFaint}
         />
       </Field>
-      <Field label="Expiration de la vignette" hint="Format AAAA-MM-JJ — un rappel vous alertera">
-        <TextInput
-          style={styles.input}
-          value={vignette}
-          onChangeText={setVignette}
-          placeholder="2026-12-31"
-          placeholderTextColor={colors.textFaint}
-          keyboardType="numbers-and-punctuation"
-        />
-      </Field>
 
-      <Field label="Preuve (facture / certificat de cession)">
-        {photoUri || existingPhoto ? (
-          <View style={styles.previewContainer}>
-            <Image source={{ uri: photoUri ?? existingPhoto! }} style={styles.preview} />
-            <TouchableOpacity
-              style={styles.deleteBtn}
-              onPress={() => (photoUri ? setPhotoUri(null) : setExistingPhoto(null))}
-            >
-              <Text style={styles.deleteText}>{photoUri ? 'Annuler' : 'Remplacer'} ×</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.photoRow}>
-            <TouchableOpacity style={styles.photoBtn} onPress={() => pickPhoto(true)}>
-              <Text style={styles.photoEmoji}>📷</Text>
-              <Text style={styles.photoText}>Photo</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.photoBtn} onPress={() => pickPhoto(false)}>
-              <Text style={styles.photoEmoji}>🖼️</Text>
-              <Text style={styles.photoText}>Galerie</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </Field>
+      <PhotoField
+        label="Preuve (facture / certificat de cession)"
+        newUri={photoUri}
+        existingUri={existingPhoto}
+        onPick={(fromCamera) => pick(fromCamera, setPhotoUri)}
+        onClear={() => (photoUri ? setPhotoUri(null) : setExistingPhoto(null))}
+      />
+      <PhotoField
+        label="Pièce d'identité du propriétaire"
+        hint="Facultatif"
+        newUri={identiteUri}
+        existingUri={existingIdentite}
+        onPick={(fromCamera) => pick(fromCamera, setIdentiteUri)}
+        onClear={() => (identiteUri ? setIdentiteUri(null) : setExistingIdentite(null))}
+      />
 
       <Button
         label={isEdit ? 'Enregistrer les modifications' : 'Enregistrer le véhicule'}
@@ -241,6 +210,49 @@ const Field = ({ label, hint, children }: { label: string; hint?: string; childr
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {children}
     </View>
+  );
+};
+
+const PhotoField = ({
+  label,
+  hint,
+  newUri,
+  existingUri,
+  onPick,
+  onClear,
+}: {
+  label: string;
+  hint?: string;
+  newUri: string | null;
+  existingUri: string | null;
+  onPick: (fromCamera: boolean) => void;
+  onClear: () => void;
+}) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  const shown = newUri ?? existingUri;
+  return (
+    <Field label={label} hint={hint}>
+      {shown ? (
+        <View style={styles.previewContainer}>
+          <Image source={{ uri: shown }} style={styles.preview} />
+          <TouchableOpacity style={styles.deleteBtn} onPress={onClear}>
+            <Text style={styles.deleteText}>{newUri ? 'Annuler' : 'Remplacer'} ×</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.photoRow}>
+          <TouchableOpacity style={styles.photoBtn} onPress={() => onPick(true)}>
+            <Text style={styles.photoEmoji}>📷</Text>
+            <Text style={styles.photoText}>Photo</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.photoBtn} onPress={() => onPick(false)}>
+            <Text style={styles.photoEmoji}>🖼️</Text>
+            <Text style={styles.photoText}>Galerie</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </Field>
   );
 };
 
