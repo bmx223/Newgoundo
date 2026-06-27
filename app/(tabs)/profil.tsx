@@ -140,7 +140,7 @@ export default function ProfilScreen() {
         <Card padded={false}>
           <Row label="📍  Suivi de mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
           <Divider />
-          <Row label="🚗  Mes Véhicules" onPress={() => router.push('/vehicules')} />
+          <Row label="🏍️  Mes Véhicules" onPress={() => router.push('/vehicules')} />
           <Divider />
           <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
           <Divider />

@@ -17,7 +17,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { fetchVehiculeById, deleteVehicule, getVehiculePhotoUri, Vehicule } from '../../lib/vehiculeService';
+import {
+  fetchVehiculeById,
+  deleteVehicule,
+  getVehiculePhotoUri,
+  vehiculeTypeEmoji,
+  vehiculeTypeLabel,
+  Vehicule,
+} from '../../lib/vehiculeService';
 import { cancelVignetteReminders } from '../../lib/vehicleReminders';
 import { VehiculeForm } from '../../components/VehiculeForm';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
@@ -115,9 +122,10 @@ export default function VehiculeDetailScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           {/* Carte de contrôle : VIN + plaque mis en avant */}
           <View style={styles.controlCard}>
-            <Text style={styles.vehName}>{vehicule.marque} {vehicule.modele}</Text>
+            <Text style={styles.vehType}>{vehiculeTypeEmoji(vehicule.type_vehicule)}  {vehiculeTypeLabel(vehicule.type_vehicule)}</Text>
+            <Text style={styles.vehName}>{vehicule.marque}{vehicule.modele ? ` ${vehicule.modele}` : ''}</Text>
 
-            <Text style={styles.bigLabel}>NUMÉRO DE CHÂSSIS (VIN)</Text>
+            <Text style={styles.bigLabel}>NUMÉRO DE CHÂSSIS / CADRE</Text>
             <Text style={styles.bigValue} selectable>{vehicule.numero_chassis || '—'}</Text>
 
             <Text style={[styles.bigLabel, { marginTop: spacing.lg }]}>IMMATRICULATION</Text>
@@ -175,6 +183,7 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       padding: spacing.xxl,
       ...shadows.lg,
     },
+    vehType: { fontSize: 13, fontWeight: '700', color: 'rgba(255,255,255,0.85)', marginBottom: 2 },
     vehName: { fontSize: 18, fontWeight: '800', color: colors.white, marginBottom: spacing.lg },
     bigLabel: { fontSize: 11, fontWeight: '700', color: 'rgba(255,255,255,0.8)', letterSpacing: 1 },
     bigValue: {

@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../hooks/useAuth';
 import { VehiculeForm } from '../../components/VehiculeForm';
-import { fetchVehicules, Vehicule } from '../../lib/vehiculeService';
+import { fetchVehicules, vehiculeTypeEmoji, Vehicule } from '../../lib/vehiculeService';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 export default function VehiculesScreen() {
@@ -66,7 +66,7 @@ export default function VehiculesScreen() {
             <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
           ) : vehicules.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyEmoji}>🚗</Text>
+              <Text style={styles.emptyEmoji}>🏍️</Text>
               <Text style={styles.emptyText}>Aucun véhicule enregistré.</Text>
             </View>
           ) : (
@@ -79,8 +79,10 @@ export default function VehiculesScreen() {
                 accessibilityLabel={`${v.marque} ${v.modele}`}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{v.marque} {v.modele}</Text>
-                  <Text style={styles.cardSub}>VIN : {v.numero_chassis || '—'}</Text>
+                  <Text style={styles.cardTitle}>
+                    {vehiculeTypeEmoji(v.type_vehicule)}  {v.marque}{v.modele ? ` ${v.modele}` : ''}
+                  </Text>
+                  <Text style={styles.cardSub}>Châssis : {v.numero_chassis || '—'}</Text>
                   {v.numero_immatriculation ? <Text style={styles.cardSub}>Plaque : {v.numero_immatriculation}</Text> : null}
                 </View>
                 <Text style={styles.chevron}>›</Text>

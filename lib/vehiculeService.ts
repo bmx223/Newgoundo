@@ -12,11 +12,29 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { checkDemoMode } from './reportService';
 import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
 
+/** Types de véhicules, centrés sur la réalité malienne (moto/tricycle d'abord). */
+export const VEHICULE_TYPES = [
+  { id: 'moto', label: 'Moto', emoji: '🏍️' },       // ex. « Jakarta »
+  { id: 'tricycle', label: 'Tricycle', emoji: '🛺' }, // ex. Katakatani, Sanili, Téliman
+  { id: 'voiture', label: 'Voiture', emoji: '🚗' },
+  { id: 'autre', label: 'Autre', emoji: '🚙' },
+] as const;
+
+export type VehiculeTypeId = (typeof VEHICULE_TYPES)[number]['id'];
+
+export function vehiculeTypeEmoji(id?: string | null): string {
+  return VEHICULE_TYPES.find((t) => t.id === id)?.emoji ?? '🚗';
+}
+export function vehiculeTypeLabel(id?: string | null): string {
+  return VEHICULE_TYPES.find((t) => t.id === id)?.label ?? 'Véhicule';
+}
+
 export interface Vehicule {
   id: string;
   user_id: string | null;
+  type_vehicule: string;
   marque: string;
-  modele: string;
+  modele: string | null;
   numero_chassis: string | null;
   numero_immatriculation: string | null;
   date_expiration_vignette: string | null; // 'YYYY-MM-DD'
@@ -28,8 +46,9 @@ export interface Vehicule {
 
 export interface VehiculeInput {
   userId: string;
+  typeVehicule?: string;
   marque: string;
-  modele: string;
+  modele?: string | null;
   numeroChassis?: string | null;
   numeroImmatriculation?: string | null;
   dateExpirationVignette?: string | null;
@@ -152,8 +171,9 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
     const vehicule: Vehicule = {
       id: `veh-${Date.now()}`,
       user_id: input.userId,
+      type_vehicule: input.typeVehicule ?? 'moto',
       marque: input.marque,
-      modele: input.modele,
+      modele: input.modele ?? null,
       numero_chassis: input.numeroChassis ?? null,
       numero_immatriculation: input.numeroImmatriculation ?? null,
       date_expiration_vignette: input.dateExpirationVignette ?? null,
@@ -171,8 +191,9 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
     .from('vehicules')
     .insert({
       user_id: input.userId,
+      type_vehicule: input.typeVehicule ?? 'moto',
       marque: input.marque,
-      modele: input.modele,
+      modele: input.modele ?? null,
       numero_chassis: input.numeroChassis ?? null,
       numero_immatriculation: input.numeroImmatriculation ?? null,
       date_expiration_vignette: input.dateExpirationVignette ?? null,
@@ -220,8 +241,9 @@ export async function updateVehicule(id: string, input: VehiculeInput): Promise<
   }
 
   const fields = {
+    type_vehicule: input.typeVehicule ?? current?.type_vehicule ?? 'moto',
     marque: input.marque,
-    modele: input.modele,
+    modele: input.modele ?? null,
     numero_chassis: input.numeroChassis ?? null,
     numero_immatriculation: input.numeroImmatriculation ?? null,
     date_expiration_vignette: input.dateExpirationVignette ?? null,

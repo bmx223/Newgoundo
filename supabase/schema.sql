@@ -477,12 +477,13 @@ grant execute on function public.agent_send_message(uuid, text) to authenticated
 create table if not exists public.vehicules (
   id                       uuid primary key default gen_random_uuid(),
   user_id                  uuid not null references public.profiles(id) on delete cascade,
-  marque                   text not null,
-  modele                   text not null,
-  numero_chassis           text,           -- VIN
-  numero_immatriculation   text,           -- plaque
+  type_vehicule            text not null default 'moto',  -- moto / tricycle / voiture / autre
+  marque                   text not null,                 -- ex. Jakarta, Téliman, Sanili, Katakatani
+  modele                   text,                          -- facultatif (souvent inconnu)
+  numero_chassis           text,                          -- n° de châssis / cadre
+  numero_immatriculation   text,                          -- plaque
   date_expiration_vignette date,
-  photo_url                text,           -- chemin de stockage (bucket privé)
+  photo_url                text,                          -- chemin de stockage (bucket privé)
   created_at               timestamptz not null default now(),
   updated_at               timestamptz not null default now()
 );

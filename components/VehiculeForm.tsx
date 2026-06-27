@@ -17,7 +17,13 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Button } from './ui/Button';
-import { saveVehicule, updateVehicule, getVehiculePhotoUri, Vehicule } from '../lib/vehiculeService';
+import {
+  saveVehicule,
+  updateVehicule,
+  getVehiculePhotoUri,
+  VEHICULE_TYPES,
+  Vehicule,
+} from '../lib/vehiculeService';
 import { scheduleVignetteReminder, cancelVignetteReminders } from '../lib/vehicleReminders';
 import { spacing, radius, useTheme, Palette, Typography } from '../theme';
 
@@ -42,6 +48,7 @@ export function VehiculeForm({
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const isEdit = !!vehicule;
 
+  const [type, setType] = useState<string>(vehicule?.type_vehicule ?? 'moto');
   const [marque, setMarque] = useState(vehicule?.marque ?? '');
   const [modele, setModele] = useState(vehicule?.modele ?? '');
   const [chassis, setChassis] = useState(vehicule?.numero_chassis ?? '');
@@ -79,8 +86,7 @@ export function VehiculeForm({
   };
 
   const validate = (): string | null => {
-    if (!marque.trim() || !modele.trim()) return 'La marque et le modèle sont requis.';
-    if (!chassis.trim()) return 'Le numéro de châssis (VIN) est indispensable pour les contrôles.';
+    if (!marque.trim()) return 'La marque est requise (ex. Jakarta, Téliman, Sanili…).';
     if (vignette.trim() && !DATE_RE.test(vignette.trim()))
       return "La date d'expiration doit être au format AAAA-MM-JJ.";
     return null;
@@ -96,8 +102,9 @@ export function VehiculeForm({
     try {
       const payload = {
         userId,
+        typeVehicule: type,
         marque: marque.trim(),
-        modele: modele.trim(),
+        modele: modele.trim() || null,
         numeroChassis: chassis.trim() || null,
         numeroImmatriculation: immatriculation.trim() || null,
         dateExpirationVignette: vignette.trim() || null,
@@ -106,7 +113,8 @@ export function VehiculeForm({
       const saved = isEdit ? await updateVehicule(vehicule!.id, payload) : await saveVehicule(payload);
       // (Re)planifie ou annule le rappel de vignette selon la date.
       if (saved.date_expiration_vignette) {
-        await scheduleVignetteReminder(saved.id, `${saved.marque} ${saved.modele}`, saved.date_expiration_vignette);
+        const label = `${saved.marque}${saved.modele ? ' ' + saved.modele : ''}`;
+        await scheduleVignetteReminder(saved.id, label, saved.date_expiration_vignette);
       } else if (isEdit) {
         await cancelVignetteReminders(saved.id);
       }
@@ -120,19 +128,39 @@ export function VehiculeForm({
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Field label="Marque *">
-        <TextInput style={styles.input} value={marque} onChangeText={setMarque} placeholder="Toyota" placeholderTextColor={colors.textFaint} />
+      <Field label="Type de véhicule">
+        <View style={styles.typeRow}>
+          {VEHICULE_TYPES.map((tp) => {
+            const selected = type === tp.id;
+            return (
+              <TouchableOpacity
+                key={tp.id}
+                style={[styles.typeChip, selected && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                onPress={() => setType(tp.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={tp.label}
+              >
+                <Text style={styles.typeEmoji}>{tp.emoji}</Text>
+                <Text style={[styles.typeText, selected && { color: colors.white }]}>{tp.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </Field>
-      <Field label="Modèle *">
-        <TextInput style={styles.input} value={modele} onChangeText={setModele} placeholder="Corolla" placeholderTextColor={colors.textFaint} />
+      <Field label="Marque *" hint="Ex. Jakarta, Téliman, Sanili, Katakatani…">
+        <TextInput style={styles.input} value={marque} onChangeText={setMarque} placeholder="Jakarta" placeholderTextColor={colors.textFaint} />
       </Field>
-      <Field label="Numéro de châssis — VIN *" hint="Indispensable pour les contrôles routiers">
+      <Field label="Modèle (facultatif)">
+        <TextInput style={styles.input} value={modele} onChangeText={setModele} placeholder="Ex. TVS, Boxer…" placeholderTextColor={colors.textFaint} />
+      </Field>
+      <Field label="Numéro de châssis / cadre" hint="Recommandé pour les contrôles — gravé sur le cadre">
         <TextInput
           style={styles.input}
           value={chassis}
           onChangeText={setChassis}
           autoCapitalize="characters"
-          placeholder="17 caractères"
+          placeholder="Numéro gravé sur le cadre"
           placeholderTextColor={colors.textFaint}
         />
       </Field>
@@ -220,6 +248,21 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       fontSize: 15,
       color: colors.text,
     },
+    typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    typeChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      minHeight: 44,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    typeEmoji: { fontSize: 16 },
+    typeText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
     photoRow: { flexDirection: 'row', gap: spacing.md },
     photoBtn: {
       flex: 1,

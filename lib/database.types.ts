@@ -153,8 +153,9 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
+          type_vehicule: string;
           marque: string;
-          modele: string;
+          modele: string | null;
           numero_chassis: string | null;
           numero_immatriculation: string | null;
           date_expiration_vignette: string | null;
@@ -165,8 +166,9 @@ export interface Database {
         Insert: {
           id?: string;
           user_id: string;
+          type_vehicule?: string;
           marque: string;
-          modele: string;
+          modele?: string | null;
           numero_chassis?: string | null;
           numero_immatriculation?: string | null;
           date_expiration_vignette?: string | null;
