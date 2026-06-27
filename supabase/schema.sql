@@ -312,35 +312,53 @@ create policy "media_read_agent" on storage.objects
   );
 
 -- =============================================================================
--- WEBHOOK : notifie l'Edge Function `notify-status-change` à chaque changement
--- de statut d'un signalement (push Expo + notification in-app).
--- ⚠️ Remplacer l'URL par celle de VOTRE projet (https://<ref>.supabase.co).
+-- NOTIFICATIONS PUSH UNIFIÉES
+-- La table `notifications` est le point d'entrée unique : toute ligne insérée
+-- (message agent, changement de statut…) déclenche un push Expo via l'Edge
+-- Function `send-push`. ⚠️ Adapter l'URL à VOTRE projet (https://<ref>.supabase.co).
 -- =============================================================================
 create extension if not exists pg_net;
 
-create or replace function public.notify_status_change_webhook()
+-- 1) Push automatique pour CHAQUE notification insérée.
+create or replace function public.push_on_notification()
 returns trigger language plpgsql security definer set search_path = public, net as $$
 begin
-  if new.status is distinct from old.status then
-    perform net.http_post(
-      url := 'https://hnmtrunrlyvphecxixkp.supabase.co/functions/v1/notify-status-change',
-      headers := '{"Content-Type":"application/json"}'::jsonb,
-      body := jsonb_build_object(
-        'type', 'UPDATE', 'table', 'denonciations', 'schema', 'public',
-        'record', to_jsonb(new), 'old_record', to_jsonb(old)
-      )
-    );
+  perform net.http_post(
+    url := 'https://hnmtrunrlyvphecxixkp.supabase.co/functions/v1/send-push',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := jsonb_build_object('record', to_jsonb(new))
+  );
+  return new;
+end $$;
+revoke execute on function public.push_on_notification() from public, anon, authenticated;
+
+drop trigger if exists trg_push_on_notification on public.notifications;
+create trigger trg_push_on_notification after insert on public.notifications
+  for each row execute function public.push_on_notification();
+
+-- 2) Changement de statut -> insère une notification (qui déclenche le push ci-dessus).
+create or replace function public.notify_citizen_status_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_label text;
+begin
+  if new.status is distinct from old.status and new.user_id is not null then
+    v_label := case new.status::text
+      when 'en cours' then 'En cours de traitement'
+      when 'traité avec succès' then 'Traité avec succès'
+      when 'rejeté' then 'Rejeté'
+      else new.status::text end;
+    insert into public.notifications (user_id, titre, corps, data)
+    values (new.user_id, 'Mise à jour de votre signalement',
+            new.tracking_number || ' : ' || v_label,
+            jsonb_build_object('denonciation_id', new.id, 'status', new.status));
   end if;
   return new;
 end $$;
+revoke execute on function public.notify_citizen_status_change() from public, anon, authenticated;
 
--- Durcissement : fonction de trigger, ne doit pas être exposée via l'API REST/RPC.
-revoke execute on function public.notify_status_change_webhook() from public, anon, authenticated;
-
-drop trigger if exists trg_notify_status_change on public.denonciations;
-create trigger trg_notify_status_change
-  after update on public.denonciations
-  for each row execute function public.notify_status_change_webhook();
+drop trigger if exists trg_notify_citizen_status on public.denonciations;
+create trigger trg_notify_citizen_status after update on public.denonciations
+  for each row execute function public.notify_citizen_status_change();
 
 -- =============================================================================
 -- AGENTS & INSTITUTIONS (back-office) — routage des signalements + rôles
