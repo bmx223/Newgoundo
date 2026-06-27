@@ -308,7 +308,10 @@ create policy "media_read_agent" on storage.objects
       select 1 from public.denonciations d
       join public.profiles p on p.id = auth.uid()
       where d.id::text = left(storage.objects.name, 36)
-        and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = d.institution_id))
+        and (p.role = 'admin'
+          or (p.role = 'agent' and p.institution_id = d.institution_id)
+          or (p.role = 'agent' and d.categorie = 'vol_vehicule'
+              and p.institution_id in ('police','gendarmerie')))
     )
   );
 
@@ -412,24 +415,34 @@ alter table public.profiles add column if not exists institution_id text referen
 
 -- RLS agents : un agent voit/met à jour les signalements de SON institution ;
 -- un admin voit tout. (S'ajoute aux policies citoyennes existantes, combinées en OR.)
+-- Cas spécial VOL de véhicule : visible par Police ET Gendarmerie (couverture territoriale).
 drop policy if exists "denonciations_select_agent" on public.denonciations;
 create policy "denonciations_select_agent" on public.denonciations
   for select to authenticated
   using (exists (select 1 from public.profiles p where p.id = auth.uid()
-    and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = denonciations.institution_id))));
+    and (p.role = 'admin'
+      or (p.role = 'agent' and p.institution_id = denonciations.institution_id)
+      or (p.role = 'agent' and denonciations.categorie = 'vol_vehicule'
+          and p.institution_id in ('police','gendarmerie')))));
 
 drop policy if exists "denonciations_update_agent" on public.denonciations;
 create policy "denonciations_update_agent" on public.denonciations
   for update to authenticated
   using (exists (select 1 from public.profiles p where p.id = auth.uid()
-    and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = denonciations.institution_id))));
+    and (p.role = 'admin'
+      or (p.role = 'agent' and p.institution_id = denonciations.institution_id)
+      or (p.role = 'agent' and denonciations.categorie = 'vol_vehicule'
+          and p.institution_id in ('police','gendarmerie')))));
 
 drop policy if exists "events_select_agent" on public.denonciation_events;
 create policy "events_select_agent" on public.denonciation_events
   for select to authenticated
   using (exists (select 1 from public.denonciations d join public.profiles p on p.id = auth.uid()
     where d.id = denonciation_id
-      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = d.institution_id))));
+      and (p.role = 'admin'
+        or (p.role = 'agent' and p.institution_id = d.institution_id)
+        or (p.role = 'agent' and d.categorie = 'vol_vehicule'
+            and p.institution_id in ('police','gendarmerie')))));
 
 -- Contact du citoyen auteur d'un signalement, exposé au back-office.
 -- security definer : lit auth.users (email) + profiles ; l'autorisation est
@@ -447,6 +460,8 @@ language sql security definer set search_path = public as $$
     and (
       me.role = 'admin'
       or (me.role = 'agent' and me.institution_id = d.institution_id)
+      or (me.role = 'agent' and d.categorie = 'vol_vehicule'
+          and me.institution_id in ('police','gendarmerie'))
     );
 $$;
 revoke all on function public.denonciation_reporter(uuid) from public, anon;
@@ -461,13 +476,14 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_owner uuid;
   v_inst  text;
+  v_cat   text;
   v_msg   text := nullif(trim(p_message), '');
 begin
   if v_msg is null then
     raise exception 'Message vide';
   end if;
 
-  select user_id, institution_id into v_owner, v_inst
+  select user_id, institution_id, categorie into v_owner, v_inst, v_cat
   from public.denonciations where id = p_denonciation_id;
 
   if v_owner is null then
@@ -477,7 +493,10 @@ begin
   if not exists (
     select 1 from public.profiles me
     where me.id = auth.uid()
-      and (me.role = 'admin' or (me.role = 'agent' and me.institution_id = v_inst))
+      and (me.role = 'admin'
+        or (me.role = 'agent' and me.institution_id = v_inst)
+        or (me.role = 'agent' and v_cat = 'vol_vehicule'
+            and me.institution_id in ('police','gendarmerie')))
   ) then
     raise exception 'Non autorise';
   end if;
