@@ -90,6 +90,24 @@ export default function ActualitesScreen() {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <Text style={styles.headerSubtitle}>Restez informé des alertes de sécurité de votre zone</Text>
+
+        <TouchableOpacity
+          style={styles.officialCard}
+          activeOpacity={0.85}
+          onPress={() => router.push('/actualites-officielles')}
+          accessibilityRole="button"
+          accessibilityLabel="Ouvrir les actualités officielles du Ministère"
+        >
+          <View style={styles.officialIcon}>
+            <Text style={styles.officialEmoji}>🏛️</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.officialTitle}>Actualités officielles</Text>
+            <Text style={styles.officialSub}>Ministère de la Sécurité — securite.gouv.ml</Text>
+          </View>
+          <Text style={styles.officialChevron}>›</Text>
+        </TouchableOpacity>
+
         {renderContent()}
       </ScrollView>
     </SafeAreaView>
@@ -113,6 +131,29 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     marginHorizontal: 4,
     fontWeight: '500',
   },
+  officialCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: colors.primaryLight,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  officialIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  officialEmoji: { fontSize: 24 },
+  officialTitle: { fontSize: 15, fontWeight: '800', color: colors.primaryDark },
+  officialSub: { fontSize: 12, color: colors.primaryDark, marginTop: 2, opacity: 0.85 },
+  officialChevron: { fontSize: 24, color: colors.primary, fontWeight: '700' },
   loadingContainer: {
     paddingVertical: 40,
     alignItems: 'center',
