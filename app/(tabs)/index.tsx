@@ -219,6 +219,10 @@ export default function HomeScreen() {
             <Text style={styles.gridEmoji}>💬</Text>
             <Text style={[styles.gridLabel, { color: colors.warningDark }]}>Actualités</Text>
           </TouchableOpacity>
+          <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.infoLight }]} onPress={() => router.push('/vehicules')}>
+            <Text style={styles.gridEmoji}>🏍️</Text>
+            <Text style={[styles.gridLabel, { color: colors.info }]}>Mes Véhicules</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.listHeader}>
@@ -317,9 +321,16 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   },
   sosButtonText: { color: colors.white, fontWeight: '700', fontSize: 15, letterSpacing: 0.5 },
   sectionTitle: { ...typography.h3, marginHorizontal: spacing.xl, marginBottom: spacing.lg },
-  grid: { flexDirection: 'row', paddingHorizontal: spacing.xl, justifyContent: 'space-between', marginBottom: spacing.xxl },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: spacing.xl,
+    justifyContent: 'space-between',
+    rowGap: spacing.md,
+    marginBottom: spacing.xxl,
+  },
   gridItem: {
-    width: '30%',
+    width: '48%',
     paddingVertical: 18,
     borderRadius: radius.xl,
     alignItems: 'center',
