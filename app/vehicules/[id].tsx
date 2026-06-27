@@ -149,6 +149,20 @@ export default function VehiculeDetailScreen() {
             </>
           ) : null}
 
+          {vehicule.vole ? (
+            <View style={styles.stolenBanner}>
+              <Text style={styles.stolenTitle}>🚨 VÉHICULE DÉCLARÉ VOLÉ</Text>
+              <Text style={styles.stolenSub}>
+                Signalé à la Police{vehicule.vol_tracking ? ` · N° ${vehicule.vol_tracking}` : ''}
+                {vehicule.date_vol ? ` · ${vehicule.date_vol}` : ''}
+              </Text>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.stolenBtn} onPress={() => router.push(`/vehicules/signaler-vol?id=${vehicule.id}`)} accessibilityRole="button">
+              <Text style={styles.stolenBtnText}>🚨 Signaler le vol de ce véhicule</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity style={styles.editBtn} onPress={() => setEditing(true)} accessibilityRole="button">
             <Text style={styles.editText}>✎ Modifier</Text>
           </TouchableOpacity>
@@ -226,8 +240,28 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       justifyContent: 'center',
     },
     noProofText: { ...typography.caption },
-    editBtn: {
+    stolenBtn: {
       marginTop: spacing.xxl,
+      backgroundColor: colors.danger,
+      borderRadius: radius.pill,
+      paddingVertical: spacing.lg,
+      alignItems: 'center',
+      ...shadows.sm,
+    },
+    stolenBtnText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+    stolenBanner: {
+      marginTop: spacing.xxl,
+      backgroundColor: colors.dangerLight,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      alignItems: 'center',
+    },
+    stolenTitle: { color: colors.dangerDark, fontSize: 15, fontWeight: '800' },
+    stolenSub: { color: colors.dangerDark, fontSize: 12, marginTop: 4, textAlign: 'center' },
+    editBtn: {
+      marginTop: spacing.lg,
       borderWidth: 1.5,
       borderColor: colors.primary,
       borderRadius: radius.pill,

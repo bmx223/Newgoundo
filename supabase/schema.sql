@@ -60,6 +60,7 @@ insert into public.categories (id, label, emoji, color, ordre) values
   ('accident', 'Accident',   '🚗', '#F59E0B', 3),
   ('power',    'Panne',      '⚡', '#0F9D58', 4),
   ('security', 'Sécurité',   '🛡️', '#8B5CF6', 5),
+  ('vol_vehicule', 'Vol de véhicule', '🚨', '#E53935', 6),
   ('other',    'Autre',      '📂', '#64748B', 9)
 on conflict (id) do nothing;
 
@@ -383,7 +384,7 @@ create policy "institutions_read" on public.institutions for select using (auth.
 alter table public.categories add column if not exists institution_id text references public.institutions(id);
 update public.categories set institution_id = 'protection_civile' where id in ('fire','flood','accident');
 update public.categories set institution_id = 'edm'    where id = 'power';
-update public.categories set institution_id = 'police' where id = 'security';
+update public.categories set institution_id = 'police' where id in ('security', 'vol_vehicule');
 update public.categories set institution_id = 'autre'  where id = 'other' or institution_id is null;
 
 -- Institution assignée + auto-routage à l'insertion
@@ -506,6 +507,9 @@ create table if not exists public.vehicules (
   numero_proprietaire      text,                          -- téléphone du propriétaire
   photo_url                text,                          -- preuve de propriété (bucket privé)
   photo_identite_url       text,                          -- pièce d'identité du propriétaire (facultatif)
+  vole                     boolean not null default false, -- déclaré volé ?
+  date_vol                 date,
+  vol_tracking             text,                          -- n° de suivi du signalement de vol
   created_at               timestamptz not null default now(),
   updated_at               timestamptz not null default now()
 );

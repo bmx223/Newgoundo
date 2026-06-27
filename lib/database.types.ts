@@ -161,6 +161,9 @@ export interface Database {
           numero_proprietaire: string | null;
           photo_url: string | null;
           photo_identite_url: string | null;
+          vole: boolean;
+          date_vol: string | null;
+          vol_tracking: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -175,6 +178,9 @@ export interface Database {
           numero_proprietaire?: string | null;
           photo_url?: string | null;
           photo_identite_url?: string | null;
+          vole?: boolean;
+          date_vol?: string | null;
+          vol_tracking?: string | null;
         };
         Update: Partial<Database['public']['Tables']['vehicules']['Insert']>;
         Relationships: [];

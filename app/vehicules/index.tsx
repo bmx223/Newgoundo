@@ -79,9 +79,12 @@ export default function VehiculesScreen() {
                 accessibilityLabel={`${v.marque} ${v.modele}`}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>
-                    {vehiculeTypeEmoji(v.type_vehicule)}  {v.marque}{v.modele ? ` ${v.modele}` : ''}
-                  </Text>
+                  <View style={styles.cardTitleRow}>
+                    <Text style={styles.cardTitle}>
+                      {vehiculeTypeEmoji(v.type_vehicule)}  {v.marque}{v.modele ? ` ${v.modele}` : ''}
+                    </Text>
+                    {v.vole ? <Text style={styles.voleBadge}>VOLÉ</Text> : null}
+                  </View>
                   <Text style={styles.cardSub}>Châssis : {v.numero_chassis || '—'}</Text>
                   {v.numero_immatriculation ? <Text style={styles.cardSub}>Plaque : {v.numero_immatriculation}</Text> : null}
                 </View>
@@ -127,7 +130,19 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       marginBottom: spacing.md,
       ...shadows.sm,
     },
+    cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
     cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+    voleBadge: {
+      fontSize: 10,
+      fontWeight: '900',
+      color: colors.white,
+      backgroundColor: colors.danger,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+      overflow: 'hidden',
+      letterSpacing: 0.5,
+    },
     cardSub: { ...typography.label, color: colors.textMuted, marginTop: 2 },
     chevron: { fontSize: 24, color: colors.textFaint },
     addBtn: {

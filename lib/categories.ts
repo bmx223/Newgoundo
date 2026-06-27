@@ -21,7 +21,13 @@ export const CATEGORIES: CategoryDef[] = [
   { id: 'other', label: 'Autre', emoji: '📂', color: '#64748B' },
 ];
 
-const CATEGORY_BY_ID: Record<string, CategoryDef> = CATEGORIES.reduce(
+// Catégories non proposées à la sélection manuelle (générées par d'autres flux,
+// ex. le signalement de vol depuis « Mes Véhicules »), mais à afficher correctement.
+const EXTRA_CATEGORIES: CategoryDef[] = [
+  { id: 'vol_vehicule', label: 'Vol de véhicule', emoji: '🚨', color: '#E53935' },
+];
+
+const CATEGORY_BY_ID: Record<string, CategoryDef> = [...CATEGORIES, ...EXTRA_CATEGORIES].reduce(
   (acc, c) => ({ ...acc, [c.id]: c }),
   {} as Record<string, CategoryDef>
 );

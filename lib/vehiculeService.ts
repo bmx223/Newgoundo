@@ -12,7 +12,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { checkDemoMode } from './reportService';
+import { checkDemoMode, submitReport } from './reportService';
 import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
 
 /** Types de véhicules, centrés sur la réalité malienne (moto/tricycle d'abord). */
@@ -43,6 +43,9 @@ export interface Vehicule {
   numero_proprietaire: string | null;
   photo_url: string | null; // preuve de propriété (chemin de stockage privé, ou URI local en démo)
   photo_identite_url: string | null; // pièce d'identité du propriétaire (facultatif)
+  vole: boolean;
+  date_vol: string | null;
+  vol_tracking: string | null; // n° de suivi du signalement de vol
   created_at: string;
   /** URI locaux persistants pour l'affichage hors-ligne. */
   photo_local_uri?: string | null;
@@ -203,6 +206,9 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
       numero_proprietaire: input.numeroProprietaire ?? null,
       photo_url: localPhoto,
       photo_identite_url: localIdentite,
+      vole: false,
+      date_vol: null,
+      vol_tracking: null,
       created_at: new Date().toISOString(),
       photo_local_uri: localPhoto,
       photo_identite_local_uri: localIdentite,
@@ -312,6 +318,69 @@ export async function updateVehicule(id: string, input: VehiculeInput): Promise<
   const updated: Vehicule = { ...row, photo_local_uri: localPhoto, photo_identite_local_uri: localIdentite };
   await writeCache(list.map((v) => (v.id === id ? updated : v)));
   return updated;
+}
+
+// -----------------------------------------------------------------------------
+// Signalement de vol
+// -----------------------------------------------------------------------------
+export interface VolInput {
+  dateVol?: string | null; // 'YYYY-MM-DD'
+  lieu?: string | null;
+  circonstances: string; // récit des faits
+  identitePhotoUri?: string | null; // pièce d'identité du propriétaire (vérification)
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+/**
+ * Signale le vol d'un véhicule : crée un signalement (catégorie `vol_vehicule`,
+ * routé vers la Police → diffusé via le back-office), joint la pièce d'identité
+ * du propriétaire, et marque le véhicule comme volé.
+ */
+export async function signalerVol(vehicule: Vehicule, input: VolInput): Promise<{ tracking: string; queued: boolean }> {
+  const userId = vehicule.user_id ?? 'demo-user-id';
+  const tracking = `VOL-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
+  const veh = `${vehiculeTypeLabel(vehicule.type_vehicule)} ${vehicule.marque}${vehicule.modele ? ' ' + vehicule.modele : ''}`;
+  const description =
+    `VOL DE VÉHICULE\n` +
+    `Véhicule : ${veh}\n` +
+    `Châssis / cadre : ${vehicule.numero_chassis || '—'}\n` +
+    `Plaque : ${vehicule.numero_immatriculation || '—'}\n` +
+    `Propriétaire : ${vehicule.numero_proprietaire || '—'}\n` +
+    (input.dateVol ? `Date du vol : ${input.dateVol}\n` : '') +
+    (input.lieu ? `Lieu : ${input.lieu}\n` : '') +
+    `\nCirconstances : ${input.circonstances}`;
+
+  const result = await submitReport({
+    userId,
+    trackingNumber: tracking,
+    categorie: 'vol_vehicule',
+    gravite: 'haute',
+    description,
+    imageUri: input.identitePhotoUri ?? vehicule.photo_identite_local_uri ?? null,
+    audioUri: null,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+    repereLocal: input.lieu || 'Lieu inconnu',
+  });
+
+  await markVehiculeVole(vehicule.id, input.dateVol ?? null, tracking);
+  return { tracking, queued: result.queued };
+}
+
+async function markVehiculeVole(id: string, dateVol: string | null, tracking: string): Promise<void> {
+  const isDemo = await checkDemoMode();
+  const list = await readCache();
+  const fields = { vole: true, date_vol: dateVol, vol_tracking: tracking };
+
+  if (!isDemo && isSupabaseConfigured) {
+    try {
+      await supabase.from('vehicules').update(fields).eq('id', id);
+    } catch {
+      // tolérant : on marque quand même le cache local
+    }
+  }
+  await writeCache(list.map((v) => (v.id === id ? { ...v, ...fields } : v)));
 }
 
 export async function deleteVehicule(id: string): Promise<void> {
