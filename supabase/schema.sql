@@ -482,6 +482,7 @@ create table if not exists public.vehicules (
   modele                   text,                          -- facultatif (souvent inconnu)
   numero_chassis           text,                          -- n° de châssis / cadre
   numero_immatriculation   text,                          -- plaque
+  numero_proprietaire      text,                          -- téléphone du propriétaire
   date_expiration_vignette date,
   photo_url                text,                          -- chemin de stockage (bucket privé)
   created_at               timestamptz not null default now(),

@@ -132,6 +132,13 @@ export default function VehiculeDetailScreen() {
             <Text style={styles.plate} selectable>{vehicule.numero_immatriculation || '—'}</Text>
           </View>
 
+          {vehicule.numero_proprietaire ? (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Propriétaire</Text>
+              <Text style={styles.infoValue} selectable>{vehicule.numero_proprietaire}</Text>
+            </View>
+          ) : null}
+
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Vignette</Text>
             <Text style={[styles.infoValue, isExpired(vehicule.date_expiration_vignette) && { color: colors.danger }]}>

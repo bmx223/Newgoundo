@@ -37,6 +37,7 @@ export interface Vehicule {
   modele: string | null;
   numero_chassis: string | null;
   numero_immatriculation: string | null;
+  numero_proprietaire: string | null;
   date_expiration_vignette: string | null; // 'YYYY-MM-DD'
   photo_url: string | null; // chemin de stockage (bucket privé) — ou URI local en démo
   created_at: string;
@@ -51,6 +52,7 @@ export interface VehiculeInput {
   modele?: string | null;
   numeroChassis?: string | null;
   numeroImmatriculation?: string | null;
+  numeroProprietaire?: string | null;
   dateExpirationVignette?: string | null;
   photoUri?: string | null; // URI local (caméra/galerie) avant upload
 }
@@ -176,6 +178,7 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
       modele: input.modele ?? null,
       numero_chassis: input.numeroChassis ?? null,
       numero_immatriculation: input.numeroImmatriculation ?? null,
+      numero_proprietaire: input.numeroProprietaire ?? null,
       date_expiration_vignette: input.dateExpirationVignette ?? null,
       photo_url: localPhoto,
       created_at: new Date().toISOString(),
@@ -196,6 +199,7 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
       modele: input.modele ?? null,
       numero_chassis: input.numeroChassis ?? null,
       numero_immatriculation: input.numeroImmatriculation ?? null,
+      numero_proprietaire: input.numeroProprietaire ?? null,
       date_expiration_vignette: input.dateExpirationVignette ?? null,
     })
     .select('*')
@@ -246,6 +250,7 @@ export async function updateVehicule(id: string, input: VehiculeInput): Promise<
     modele: input.modele ?? null,
     numero_chassis: input.numeroChassis ?? null,
     numero_immatriculation: input.numeroImmatriculation ?? null,
+    numero_proprietaire: input.numeroProprietaire ?? null,
     date_expiration_vignette: input.dateExpirationVignette ?? null,
   };
 

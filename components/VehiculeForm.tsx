@@ -53,6 +53,7 @@ export function VehiculeForm({
   const [modele, setModele] = useState(vehicule?.modele ?? '');
   const [chassis, setChassis] = useState(vehicule?.numero_chassis ?? '');
   const [immatriculation, setImmatriculation] = useState(vehicule?.numero_immatriculation ?? '');
+  const [proprietaire, setProprietaire] = useState(vehicule?.numero_proprietaire ?? '');
   const [vignette, setVignette] = useState(vehicule?.date_expiration_vignette ?? '');
   const [photoUri, setPhotoUri] = useState<string | null>(null); // nouvelle photo choisie
   const [existingPhoto, setExistingPhoto] = useState<string | null>(null); // preuve déjà enregistrée
@@ -107,6 +108,7 @@ export function VehiculeForm({
         modele: modele.trim() || null,
         numeroChassis: chassis.trim() || null,
         numeroImmatriculation: immatriculation.trim() || null,
+        numeroProprietaire: proprietaire.trim() || null,
         dateExpirationVignette: vignette.trim() || null,
         photoUri,
       };
@@ -171,6 +173,16 @@ export function VehiculeForm({
           onChangeText={setImmatriculation}
           autoCapitalize="characters"
           placeholder="Ex. BA-1234-MD"
+          placeholderTextColor={colors.textFaint}
+        />
+      </Field>
+      <Field label="Numéro du propriétaire" hint="Téléphone à joindre lors d'un contrôle">
+        <TextInput
+          style={styles.input}
+          value={proprietaire}
+          onChangeText={setProprietaire}
+          keyboardType="phone-pad"
+          placeholder="Ex. +223 70 00 00 00"
           placeholderTextColor={colors.textFaint}
         />
       </Field>

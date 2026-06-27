@@ -158,6 +158,7 @@ export interface Database {
           modele: string | null;
           numero_chassis: string | null;
           numero_immatriculation: string | null;
+          numero_proprietaire: string | null;
           date_expiration_vignette: string | null;
           photo_url: string | null;
           created_at: string;
@@ -171,6 +172,7 @@ export interface Database {
           modele?: string | null;
           numero_chassis?: string | null;
           numero_immatriculation?: string | null;
+          numero_proprietaire?: string | null;
           date_expiration_vignette?: string | null;
           photo_url?: string | null;
         };
