@@ -334,6 +334,9 @@ begin
   return new;
 end $$;
 
+-- Durcissement : fonction de trigger, ne doit pas être exposée via l'API REST/RPC.
+revoke execute on function public.notify_status_change_webhook() from public, anon, authenticated;
+
 drop trigger if exists trg_notify_status_change on public.denonciations;
 create trigger trg_notify_status_change
   after update on public.denonciations
