@@ -203,6 +203,70 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
   return vehicule;
 }
 
+/**
+ * Met à jour un véhicule existant. `photoUri` n'est traité que si une NOUVELLE
+ * photo a été choisie (sinon la preuve existante est conservée).
+ */
+export async function updateVehicule(id: string, input: VehiculeInput): Promise<Vehicule> {
+  const isDemo = await checkDemoMode();
+  const list = await readCache();
+  const current = list.find((v) => v.id === id);
+
+  // Nouvelle photo choisie → on remplace la persistance locale.
+  let localPhoto = current?.photo_local_uri ?? null;
+  if (input.photoUri) {
+    if (current?.photo_local_uri) removeQueuedMedia(current.photo_local_uri);
+    localPhoto = persistQueuedMedia(input.photoUri);
+  }
+
+  const fields = {
+    marque: input.marque,
+    modele: input.modele,
+    numero_chassis: input.numeroChassis ?? null,
+    numero_immatriculation: input.numeroImmatriculation ?? null,
+    date_expiration_vignette: input.dateExpirationVignette ?? null,
+  };
+
+  if (isDemo || !isSupabaseConfigured) {
+    const updated: Vehicule = {
+      ...(current as Vehicule),
+      ...fields,
+      photo_url: input.photoUri ? localPhoto : current?.photo_url ?? null,
+      photo_local_uri: localPhoto,
+    };
+    await writeCache(list.map((v) => (v.id === id ? updated : v)));
+    return updated;
+  }
+
+  const { data, error } = await supabase
+    .from('vehicules')
+    .update(fields)
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  let row = data as Vehicule;
+
+  if (input.photoUri) {
+    try {
+      const path = await uploadPhoto(input.photoUri, input.userId, id);
+      const { data: upd } = await supabase
+        .from('vehicules')
+        .update({ photo_url: path })
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (upd) row = upd as Vehicule;
+    } catch {
+      // L'échec d'upload n'invalide pas la mise à jour.
+    }
+  }
+
+  const updated: Vehicule = { ...row, photo_local_uri: localPhoto };
+  await writeCache(list.map((v) => (v.id === id ? updated : v)));
+  return updated;
+}
+
 export async function deleteVehicule(id: string): Promise<void> {
   const isDemo = await checkDemoMode();
   const list = await readCache();

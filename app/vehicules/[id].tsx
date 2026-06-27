@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { fetchVehiculeById, deleteVehicule, getVehiculePhotoUri, Vehicule } from '../../lib/vehiculeService';
 import { cancelVignetteReminders } from '../../lib/vehicleReminders';
+import { VehiculeForm } from '../../components/VehiculeForm';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 const formatDate = (iso: string | null) => {
@@ -42,6 +43,14 @@ export default function VehiculeDetailScreen() {
   const [vehicule, setVehicule] = useState<Vehicule | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+
+  const reload = useCallback(async () => {
+    const v = await fetchVehiculeById(String(id));
+    setVehicule(v);
+    setLoading(false);
+    if (v) setPhotoUri(await getVehiculePhotoUri(v));
+  }, [id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,7 +92,7 @@ export default function VehiculeDetailScreen() {
         <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.back}>‹ Retour</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Contrôle</Text>
+        <Text style={styles.title}>{editing ? 'Modifier' : 'Contrôle'}</Text>
         <View style={{ width: 60 }} />
       </View>
 
@@ -93,6 +102,15 @@ export default function VehiculeDetailScreen() {
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Véhicule introuvable.</Text>
         </View>
+      ) : editing ? (
+        <VehiculeForm
+          userId={vehicule.user_id ?? ''}
+          vehicule={vehicule}
+          onSaved={async () => {
+            setEditing(false);
+            await reload();
+          }}
+        />
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
           {/* Carte de contrôle : VIN + plaque mis en avant */}
@@ -122,6 +140,10 @@ export default function VehiculeDetailScreen() {
               <Text style={styles.noProofText}>Aucune preuve enregistrée</Text>
             </View>
           )}
+
+          <TouchableOpacity style={styles.editBtn} onPress={() => setEditing(true)} accessibilityRole="button">
+            <Text style={styles.editText}>✎ Modifier</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity style={styles.deleteBtn} onPress={confirmDelete} accessibilityRole="button">
             <Text style={styles.deleteText}>Supprimer ce véhicule</Text>
@@ -195,6 +217,15 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       justifyContent: 'center',
     },
     noProofText: { ...typography.caption },
-    deleteBtn: { alignItems: 'center', marginTop: spacing.xxl, padding: spacing.md },
+    editBtn: {
+      marginTop: spacing.xxl,
+      borderWidth: 1.5,
+      borderColor: colors.primary,
+      borderRadius: radius.pill,
+      paddingVertical: spacing.md,
+      alignItems: 'center',
+    },
+    editText: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+    deleteBtn: { alignItems: 'center', marginTop: spacing.lg, padding: spacing.md },
     deleteText: { color: colors.danger, fontSize: 14, fontWeight: '600' },
   });
