@@ -185,6 +185,44 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['vehicules']['Insert']>;
         Relationships: [];
       };
+      demandes_immatriculation: {
+        Row: {
+          id: string;
+          user_id: string;
+          type_engin: string;
+          nom: string;
+          prenom: string;
+          telephone: string;
+          adresse: string;
+          piece_identite_url: string | null;
+          certificat_residence_url: string | null;
+          justificatif_propriete_url: string | null;
+          dmc_url: string | null;
+          montant: number;
+          statut: string;
+          tracking: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          type_engin?: string;
+          nom: string;
+          prenom: string;
+          telephone: string;
+          adresse: string;
+          piece_identite_url?: string | null;
+          certificat_residence_url?: string | null;
+          justificatif_propriete_url?: string | null;
+          dmc_url?: string | null;
+          montant?: number;
+          statut?: string;
+          tracking?: string | null;
+        };
+        Update: Partial<Database['public']['Tables']['demandes_immatriculation']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

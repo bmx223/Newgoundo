@@ -62,6 +62,21 @@ export default function VehiculesScreen() {
             Numérisez vos preuves de propriété pour faciliter les contrôles routiers et sécuriser votre patrimoine.
           </Text>
 
+          <TouchableOpacity
+            style={styles.immatBanner}
+            activeOpacity={0.85}
+            onPress={() => router.push('/immatriculation')}
+            accessibilityRole="button"
+            accessibilityLabel="Demander une immatriculation"
+          >
+            <Text style={styles.immatEmoji}>📋</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.immatTitle}>Demander une immatriculation</Text>
+              <Text style={styles.immatSub}>Plaque pour moto / tricycle · 12 000 FCFA</Text>
+            </View>
+            <Text style={styles.immatChevron}>›</Text>
+          </TouchableOpacity>
+
           {loading ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
           ) : vehicules.length === 0 ? (
@@ -116,6 +131,21 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     title: { ...typography.h3 },
     content: { padding: spacing.xl, paddingBottom: 40 },
     intro: { ...typography.caption, marginBottom: spacing.lg },
+    immatBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: colors.infoLight,
+      borderWidth: 1,
+      borderColor: colors.info,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+    },
+    immatEmoji: { fontSize: 24 },
+    immatTitle: { fontSize: 15, fontWeight: '800', color: colors.info },
+    immatSub: { fontSize: 12, color: colors.info, marginTop: 2, opacity: 0.9 },
+    immatChevron: { fontSize: 24, color: colors.info, fontWeight: '700' },
     empty: { alignItems: 'center', paddingVertical: spacing.xxxl },
     emptyEmoji: { fontSize: 40, marginBottom: spacing.md },
     emptyText: { ...typography.caption },

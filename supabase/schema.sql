@@ -570,3 +570,66 @@ drop policy if exists "veh_media_delete_own" on storage.objects;
 create policy "veh_media_delete_own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'vehicules' and (left(name, 36))::uuid = auth.uid());
+
+-- =============================================================================
+-- DEMANDES D'IMMATRICULATION (motos / tricycles) — coût légal 12 000 FCFA
+-- =============================================================================
+create table if not exists public.demandes_immatriculation (
+  id                         uuid primary key default gen_random_uuid(),
+  user_id                    uuid not null references public.profiles(id) on delete cascade,
+  type_engin                 text not null default 'moto',
+  nom                        text not null,
+  prenom                     text not null,
+  telephone                  text not null,
+  adresse                    text not null,
+  piece_identite_url         text,  -- carte biométrique / passeport / permis
+  certificat_residence_url   text,
+  justificatif_propriete_url text,  -- facture d'achat ou vignette
+  dmc_url                    text,  -- Déclaration de Mise en Circulation remplie et signée
+  montant                    integer not null default 12000,
+  statut                     text not null default 'en attente',
+  tracking                   text,
+  created_at                 timestamptz not null default now(),
+  updated_at                 timestamptz not null default now()
+);
+create index if not exists demandes_immat_user_id_idx on public.demandes_immatriculation(user_id);
+
+drop trigger if exists trg_demandes_immat_updated_at on public.demandes_immatriculation;
+create trigger trg_demandes_immat_updated_at before update on public.demandes_immatriculation
+  for each row execute function public.set_updated_at();
+
+alter table public.demandes_immatriculation enable row level security;
+
+drop policy if exists "demandes_immat_select_own" on public.demandes_immatriculation;
+create policy "demandes_immat_select_own" on public.demandes_immatriculation
+  for select to authenticated using (
+    user_id = auth.uid()
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+  );
+drop policy if exists "demandes_immat_insert_own" on public.demandes_immatriculation;
+create policy "demandes_immat_insert_own" on public.demandes_immatriculation
+  for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "demandes_immat_update_own" on public.demandes_immatriculation;
+create policy "demandes_immat_update_own" on public.demandes_immatriculation
+  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "demandes_immat_delete_own" on public.demandes_immatriculation;
+create policy "demandes_immat_delete_own" on public.demandes_immatriculation
+  for delete to authenticated using (user_id = auth.uid());
+
+-- Bucket PRIVÉ dédié aux documents (sensibles) : nommage "{user_id}/...".
+insert into storage.buckets (id, name, public)
+values ('immatriculation', 'immatriculation', false)
+on conflict (id) do nothing;
+
+drop policy if exists "immat_insert_own" on storage.objects;
+create policy "immat_insert_own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'immatriculation' and (left(name, 36))::uuid = auth.uid());
+drop policy if exists "immat_read_own" on storage.objects;
+create policy "immat_read_own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'immatriculation' and (left(name, 36))::uuid = auth.uid());
+drop policy if exists "immat_delete_own" on storage.objects;
+create policy "immat_delete_own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'immatriculation' and (left(name, 36))::uuid = auth.uid());

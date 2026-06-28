@@ -63,6 +63,7 @@ function RootNavigator() {
         <Stack.Screen name="vehicules/index" />
         <Stack.Screen name="vehicules/[id]" />
         <Stack.Screen name="vehicules/signaler-vol" />
+        <Stack.Screen name="immatriculation/index" />
       </Stack>
     </>
   );
