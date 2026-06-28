@@ -23,6 +23,42 @@ export default function ActualitesOfficiellesScreen() {
 
   const openExternally = () => Linking.openURL(OFFICIAL_NEWS_URL).catch(() => {});
 
+  // « Mode lecture » : on n'altère PAS le texte, on améliore seulement la mise en
+  // forme (typographie confortable, images bien dimensionnées, retrait du menu /
+  // pied de page / bandeau cookies) et on applique les couleurs du thème GOUNDO.
+  const readerJs = useMemo(
+    () => `
+    (function() {
+      try {
+        var vp = document.querySelector('meta[name=viewport]');
+        if (!vp) { vp = document.createElement('meta'); vp.name = 'viewport'; document.head.appendChild(vp); }
+        vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=5');
+        var css = document.createElement('style');
+        css.innerHTML = ${JSON.stringify(`
+          html, body { background: ${colors.background} !important; color: ${colors.text} !important; }
+          body {
+            font-family: -apple-system, Roboto, "Segoe UI", system-ui, sans-serif !important;
+            font-size: 17px !important; line-height: 1.7 !important;
+            padding: 14px 18px !important; max-width: 760px; margin: 0 auto !important;
+            -webkit-text-size-adjust: 100%;
+          }
+          h1, h2, h3 { line-height: 1.3 !important; color: ${colors.text} !important; margin: 18px 0 8px !important; }
+          p, li { color: ${colors.text} !important; }
+          img, video, iframe, figure { max-width: 100% !important; height: auto !important; border-radius: 12px; margin: 10px 0; }
+          a { color: ${colors.primary} !important; text-decoration: none !important; }
+          hr, .sidebar, aside, nav, header nav, footer,
+          [class*="cookie"], [id*="cookie"], [class*="consent"], [class*="breadcrumb"],
+          [class*="newsletter"], [class*="social"] { display: none !important; }
+          table { max-width: 100% !important; display: block; overflow-x: auto; }
+        `)};
+        document.head.appendChild(css);
+      } catch (e) {}
+      true;
+    })();
+  `,
+    [colors.background, colors.text, colors.primary]
+  );
+
   const Header = (
     <View style={styles.header}>
       <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Retour">
@@ -72,8 +108,9 @@ export default function ActualitesOfficiellesScreen() {
           <WebView
             ref={webRef}
             source={{ uri: OFFICIAL_NEWS_URL }}
+            injectedJavaScript={readerJs}
             onLoadStart={() => setLoading(true)}
-            onLoadEnd={() => setLoading(false)}
+            onLoadEnd={() => { setLoading(false); webRef.current?.injectJavaScript(readerJs); }}
             onError={() => { setError(true); setLoading(false); }}
             onHttpError={() => { setError(true); setLoading(false); }}
             startInLoadingState={false}
