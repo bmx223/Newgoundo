@@ -77,6 +77,14 @@
   .doc-row a { font-weight:700; color:var(--teal); text-decoration:none; }
   .doc-missing { color:var(--faint); font-size:13px; }
   .b-attente{ background:#FEF3C7; color:#92400E; } .b-validee{ background:#D1FAE5; color:#059669; } .b-rejetee{ background:#FDECEA; color:#B71C1C; }
+  .riskbox { border:1px solid var(--border); border-radius:12px; padding:12px; margin:12px 0; }
+  .risk-high { background:#FDECEA; border-color:var(--danger); }
+  .risk-mid { background:#FEF3C7; border-color:var(--warn); }
+  .risk-low { background:#E6F2EF; border-color:var(--ok); }
+  .risk-top { display:flex; justify-content:space-between; align-items:center; font-size:14px; font-weight:700; }
+  .risk-score { font-weight:800; }
+  .risk-flags { margin:8px 0 4px; padding-left:18px; font-size:13px; }
+  .risk-flags li { margin:2px 0; }
 </style>
 </head>
 <body>
@@ -470,9 +478,23 @@ async function selectImm(id){
     await immDocLink(d.dmc_url, "Formulaire DMC"),
   ].join("");
 
+  const RISK_CLASS = { "élevé":"risk-high", "moyen":"risk-mid", "faible":"risk-low" };
+  let riskHtml;
+  if (d.analyzed_at) {
+    const flags = (d.risk_flags||[]).map(f => `<li>${esc(f.label)}</li>`).join("") || "<li>Aucune anomalie détectée.</li>";
+    riskHtml = `<div class="riskbox ${RISK_CLASS[d.risk_level]||''}">
+      <div class="risk-top"><span>🤖 Analyse automatique</span><span class="risk-score">Risque ${esc(d.risk_level||'—')} · ${d.risk_score??'—'}/100</span></div>
+      <ul class="risk-flags">${flags}</ul>
+      <div class="muted" style="font-size:12px">Aide à la décision — l'agent garde le dernier mot.</div>
+    </div>`;
+  } else {
+    riskHtml = `<div class="riskbox"><span class="muted">🤖 Analyse automatique en cours…</span></div>`;
+  }
+
   $("immDetail").innerHTML = `
     <h2>${esc(d.prenom)} ${esc(d.nom)}</h2>
     <div class="muted" style="margin-bottom:10px">N° ${esc(d.tracking||"—")}</div>
+    ${riskHtml}
     <div class="row"><span>Statut</span><span class="badge ${IMM_STATUS_CLASS[d.statut]||''}">${esc(d.statut)}</span></div>
     <div class="row"><span>Engin</span><span>${ENGIN_LABEL[d.type_engin]||esc(d.type_engin)}</span></div>
     <div class="row"><span>Téléphone</span><span><a href="tel:${esc(d.telephone)}">${esc(d.telephone)}</a></span></div>

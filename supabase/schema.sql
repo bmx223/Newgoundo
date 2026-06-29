@@ -644,6 +644,35 @@ drop trigger if exists trg_notify_immat_status on public.demandes_immatriculatio
 create trigger trg_notify_immat_status after update on public.demandes_immatriculation
   for each row execute function public.notify_immat_status_change();
 
+-- Analyse de fraude (moteur Phase 1) : empreintes des documents, réutilisation,
+-- demandeur dupliqué, complétude -> score de risque affiché à l'agent.
+-- Les contrôles OCR/forensics (Phase 1b) écriront dans ces mêmes champs.
+alter table public.demandes_immatriculation add column if not exists risk_score int;
+alter table public.demandes_immatriculation add column if not exists risk_level text;
+alter table public.demandes_immatriculation add column if not exists risk_flags jsonb not null default '[]'::jsonb;
+alter table public.demandes_immatriculation add column if not exists doc_hashes jsonb;
+alter table public.demandes_immatriculation add column if not exists analyzed_at timestamptz;
+create index if not exists demandes_immat_dochashes_idx on public.demandes_immatriculation using gin (doc_hashes);
+
+-- Déclenche l'Edge Function `analyze-immatriculation` quand les documents sont déposés.
+create or replace function public.trigger_immat_analysis()
+returns trigger language plpgsql security definer set search_path = public, net as $$
+begin
+  if new.analyzed_at is null and new.dmc_url is not null and new.piece_identite_url is not null then
+    perform net.http_post(
+      url := 'https://hnmtrunrlyvphecxixkp.supabase.co/functions/v1/analyze-immatriculation',
+      headers := '{"Content-Type":"application/json"}'::jsonb,
+      body := jsonb_build_object('demande_id', new.id)
+    );
+  end if;
+  return new;
+end $$;
+revoke execute on function public.trigger_immat_analysis() from public, anon, authenticated;
+
+drop trigger if exists trg_immat_analysis on public.demandes_immatriculation;
+create trigger trg_immat_analysis after insert or update on public.demandes_immatriculation
+  for each row execute function public.trigger_immat_analysis();
+
 -- Bucket PRIVÉ dédié aux documents (sensibles) : nommage "{user_id}/...".
 insert into storage.buckets (id, name, public)
 values ('immatriculation', 'immatriculation', false)
