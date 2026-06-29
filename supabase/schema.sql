@@ -600,21 +600,49 @@ create trigger trg_demandes_immat_updated_at before update on public.demandes_im
 
 alter table public.demandes_immatriculation enable row level security;
 
+-- Institution dédiée au traitement des demandes d'immatriculation (type DGTT).
+insert into public.institutions (id, name) values ('immatriculation', 'Service Immatriculation')
+on conflict (id) do nothing;
+
+-- Lecture : demandeur, admin, OU agent du service immatriculation.
 drop policy if exists "demandes_immat_select_own" on public.demandes_immatriculation;
 create policy "demandes_immat_select_own" on public.demandes_immatriculation
   for select to authenticated using (
     user_id = auth.uid()
-    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+    or exists (select 1 from public.profiles p where p.id = auth.uid()
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation')))
   );
 drop policy if exists "demandes_immat_insert_own" on public.demandes_immatriculation;
 create policy "demandes_immat_insert_own" on public.demandes_immatriculation
   for insert to authenticated with check (user_id = auth.uid());
-drop policy if exists "demandes_immat_update_own" on public.demandes_immatriculation;
-create policy "demandes_immat_update_own" on public.demandes_immatriculation
-  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- Traitement (statut) par le service immatriculation / admin.
+drop policy if exists "demandes_immat_update_service" on public.demandes_immatriculation;
+create policy "demandes_immat_update_service" on public.demandes_immatriculation
+  for update to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid()
+    and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation'))))
+  with check (true);
 drop policy if exists "demandes_immat_delete_own" on public.demandes_immatriculation;
 create policy "demandes_immat_delete_own" on public.demandes_immatriculation
   for delete to authenticated using (user_id = auth.uid());
+
+-- Notifie le citoyen quand le statut de sa demande change (-> push unifié).
+create or replace function public.notify_immat_status_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.statut is distinct from old.statut and new.user_id is not null then
+    insert into public.notifications (user_id, titre, corps, data)
+    values (new.user_id, 'Demande d''immatriculation',
+            coalesce(new.tracking, '') || ' : ' || new.statut,
+            jsonb_build_object('type', 'immatriculation', 'demande_id', new.id));
+  end if;
+  return new;
+end $$;
+revoke execute on function public.notify_immat_status_change() from public, anon, authenticated;
+
+drop trigger if exists trg_notify_immat_status on public.demandes_immatriculation;
+create trigger trg_notify_immat_status after update on public.demandes_immatriculation
+  for each row execute function public.notify_immat_status_change();
 
 -- Bucket PRIVÉ dédié aux documents (sensibles) : nommage "{user_id}/...".
 insert into storage.buckets (id, name, public)
@@ -629,6 +657,14 @@ drop policy if exists "immat_read_own" on storage.objects;
 create policy "immat_read_own" on storage.objects
   for select to authenticated
   using (bucket_id = 'immatriculation' and (left(name, 36))::uuid = auth.uid());
+-- Lecture des documents par le service immatriculation / admin (traitement).
+drop policy if exists "immat_read_service" on storage.objects;
+create policy "immat_read_service" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'immatriculation' and exists (
+    select 1 from public.profiles p where p.id = auth.uid()
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation'))
+  ));
 drop policy if exists "immat_delete_own" on storage.objects;
 create policy "immat_delete_own" on storage.objects
   for delete to authenticated

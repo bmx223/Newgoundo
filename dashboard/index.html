@@ -70,6 +70,13 @@
   .gdot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
   .gdot.g-haute{ background:var(--danger); } .gdot.g-moyenne{ background:var(--warn); } .gdot.g-basse{ background:var(--ok); }
   textarea { font:inherit; width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-top:6px; resize:vertical; min-height:64px; }
+  .viewswitch { display:flex; gap:8px; margin-bottom:16px; }
+  .vbtn { background:#fff; border:1px solid var(--border); color:var(--muted); border-radius:10px; padding:10px 16px; font-weight:800; }
+  .vbtn.active { background:var(--teal); color:#fff; border-color:var(--teal); }
+  .doc-row { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--border); border-radius:10px; margin-top:8px; }
+  .doc-row a { font-weight:700; color:var(--teal); text-decoration:none; }
+  .doc-missing { color:var(--faint); font-size:13px; }
+  .b-attente{ background:#FEF3C7; color:#92400E; } .b-validee{ background:#D1FAE5; color:#059669; } .b-rejetee{ background:#FDECEA; color:#B71C1C; }
 </style>
 </head>
 <body>
@@ -100,6 +107,12 @@
     </div>
   </header>
   <div class="wrap">
+    <div class="viewswitch" id="viewSwitch">
+      <button class="vbtn active" id="vbSig" onclick="switchView('sig')">📣 Signalements</button>
+      <button class="vbtn" id="vbImm" onclick="switchView('imm')">📋 Immatriculations</button>
+    </div>
+
+    <div id="viewSignalements">
     <div class="stats" id="stats"></div>
     <div id="map"></div>
     <div class="toolbar">
@@ -124,6 +137,21 @@
         <div id="detail" class="card detail"><div class="empty">Sélectionnez un signalement à gauche.</div></div>
       </div>
     </div>
+    </div><!-- /viewSignalements -->
+
+    <div id="viewImmat" class="hidden">
+      <div class="stats" id="immStats"></div>
+      <div class="filters" id="immFilters"></div>
+      <div class="grid">
+        <div>
+          <div class="list" id="immList"></div>
+          <div id="immListEmpty" class="empty hidden">Aucune demande d'immatriculation.</div>
+        </div>
+        <div>
+          <div id="immDetail" class="card detail"><div class="empty">Sélectionnez une demande à gauche.</div></div>
+        </div>
+      </div>
+    </div><!-- /viewImmat -->
   </div>
 </div>
 
@@ -368,6 +396,106 @@ function exportCSV(){
 }
 
 async function signOut(){ await sb.auth.signOut(); location.reload(); }
+
+// ===================== IMMATRICULATIONS =====================
+let immDemandes = [], immFilter = "all", immSelectedId = null;
+const IMM_STATUTS = ["en attente","en cours","validée","rejetée"];
+const IMM_STATUS_CLASS = { "en attente":"b-attente", "en cours":"b-encours", "validée":"b-validee", "rejetée":"b-rejetee" };
+const IMM_FILTERS = [["all","Toutes"],["en attente","En attente"],["en cours","En cours"],["validée","Validées"],["rejetée","Rejetées"]];
+const ENGIN_LABEL = { moto:"🏍️ Moto", tricycle:"🛺 Tricycle" };
+
+function switchView(v){
+  const sig = v === "sig";
+  $("viewSignalements").classList.toggle("hidden", !sig);
+  $("viewImmat").classList.toggle("hidden", sig);
+  $("vbSig").classList.toggle("active", sig);
+  $("vbImm").classList.toggle("active", !sig);
+  if(!sig && immDemandes.length === 0) loadImmatriculations();
+}
+
+async function loadImmatriculations(){
+  const { data, error } = await sb.from("demandes_immatriculation").select("*").order("created_at",{ascending:false});
+  if(error){ console.error(error); return; }
+  immDemandes = data || [];
+  renderImmStats(); renderImmFilters(); renderImmList();
+}
+
+function renderImmStats(){
+  const c = { total:immDemandes.length, "en attente":0, "en cours":0, "validée":0, "rejetée":0 };
+  immDemandes.forEach(d => { if(c[d.statut]!==undefined) c[d.statut]++; });
+  $("immStats").innerHTML = [
+    ["Total", c.total], ["En attente", c["en attente"]],
+    ["Validées", c["validée"]], ["Rejetées", c["rejetée"]],
+  ].map(([l,v]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-l">${l}</div></div>`).join("");
+}
+
+function renderImmFilters(){
+  $("immFilters").innerHTML = IMM_FILTERS.map(([k,l]) =>
+    `<button class="chip ${immFilter===k?'active':''}" onclick="setImmFilter('${k}')">${l}</button>`).join("");
+}
+function setImmFilter(k){ immFilter=k; renderImmFilters(); renderImmList(); }
+
+function renderImmList(){
+  const items = immDemandes.filter(d => immFilter==="all" || d.statut===immFilter);
+  $("immListEmpty").classList.toggle("hidden", items.length>0);
+  $("immList").innerHTML = items.map(d => `
+    <div class="item ${immSelectedId===d.id?'sel':''}" onclick="selectImm('${d.id}')">
+      <div class="top">
+        <span class="title">${esc(d.prenom)} ${esc(d.nom)}</span>
+        <span class="badge ${IMM_STATUS_CLASS[d.statut]||''}">${esc(d.statut)}</span>
+      </div>
+      <div class="desc">${ENGIN_LABEL[d.type_engin]||d.type_engin} · ${esc(d.telephone||"—")}</div>
+      <div class="meta">N° ${esc(d.tracking||"—")} · ${fmt(d.created_at)}</div>
+    </div>`).join("");
+}
+
+async function immDocLink(path, label){
+  if(!path) return `<div class="doc-row"><span class="doc-missing">${label} — non fourni</span></div>`;
+  const { data } = await sb.storage.from("immatriculation").createSignedUrl(path, 3600);
+  return data && data.signedUrl
+    ? `<div class="doc-row"><span>📄 ${label}</span><a href="${data.signedUrl}" target="_blank">Ouvrir / Télécharger</a></div>`
+    : `<div class="doc-row"><span class="doc-missing">${label} — indisponible</span></div>`;
+}
+
+async function selectImm(id){
+  immSelectedId = id; renderImmList();
+  const d = immDemandes.find(x=>x.id===id);
+  if(!d) return;
+  $("immDetail").innerHTML = `<div class="empty">Chargement…</div>`;
+
+  const docs = [
+    await immDocLink(d.piece_identite_url, "Pièce d'identité"),
+    await immDocLink(d.certificat_residence_url, "Certificat de résidence"),
+    await immDocLink(d.justificatif_propriete_url, "Justificatif de propriété"),
+    await immDocLink(d.dmc_url, "Formulaire DMC"),
+  ].join("");
+
+  $("immDetail").innerHTML = `
+    <h2>${esc(d.prenom)} ${esc(d.nom)}</h2>
+    <div class="muted" style="margin-bottom:10px">N° ${esc(d.tracking||"—")}</div>
+    <div class="row"><span>Statut</span><span class="badge ${IMM_STATUS_CLASS[d.statut]||''}">${esc(d.statut)}</span></div>
+    <div class="row"><span>Engin</span><span>${ENGIN_LABEL[d.type_engin]||esc(d.type_engin)}</span></div>
+    <div class="row"><span>Téléphone</span><span><a href="tel:${esc(d.telephone)}">${esc(d.telephone)}</a></span></div>
+    <div class="row"><span>Adresse</span><span>${esc(d.adresse)}</span></div>
+    <div class="row"><span>Coût légal</span><span>${(d.montant||12000).toLocaleString('fr-FR')} FCFA</span></div>
+    <div class="row"><span>Déposée le</span><span>${fmt(d.created_at)}</span></div>
+    <h3 style="margin:16px 0 6px">Documents</h3>
+    ${docs}
+    <h3 style="margin:18px 0 6px">Décision</h3>
+    <select id="immStatut">${IMM_STATUTS.map(s=>`<option value="${s}" ${s===d.statut?'selected':''}>${s}</option>`).join("")}</select>
+    <button class="btn-primary" style="margin-top:12px;width:100%" onclick="updateImmStatut('${d.id}')">Enregistrer la décision</button>
+    <div id="immMsg" class="muted" style="margin-top:8px"></div>`;
+}
+
+async function updateImmStatut(id){
+  const statut = $("immStatut").value;
+  $("immMsg").textContent = "Enregistrement…";
+  const { error } = await sb.from("demandes_immatriculation").update({ statut }).eq("id", id);
+  if(error){ $("immMsg").textContent = "Erreur : "+error.message; return; }
+  $("immMsg").textContent = "✓ Décision enregistrée — le citoyen est notifié.";
+  await loadImmatriculations();
+  await selectImm(id);
+}
 
 boot();
 </script>
