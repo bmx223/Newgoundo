@@ -411,6 +411,8 @@ const IMM_STATUTS = ["en attente","en cours","validée","rejetée"];
 const IMM_STATUS_CLASS = { "en attente":"b-attente", "en cours":"b-encours", "validée":"b-validee", "rejetée":"b-rejetee" };
 const IMM_FILTERS = [["all","Toutes"],["en attente","En attente"],["en cours","En cours"],["validée","Validées"],["rejetée","Rejetées"]];
 const ENGIN_LABEL = { moto:"🏍️ Moto", tricycle:"🛺 Tricycle" };
+const PAY_CLASS = { paye:"b-validee", en_attente:"b-attente", echoue:"b-rejetee" };
+const PAY_LABEL = { paye:"Payé ✓", en_attente:"En attente de paiement", echoue:"Paiement échoué" };
 
 function switchView(v){
   const sig = v === "sig";
@@ -496,6 +498,7 @@ async function selectImm(id){
     <div class="muted" style="margin-bottom:10px">N° ${esc(d.tracking||"—")}</div>
     ${riskHtml}
     <div class="row"><span>Statut</span><span class="badge ${IMM_STATUS_CLASS[d.statut]||''}">${esc(d.statut)}</span></div>
+    <div class="row"><span>Paiement</span><span class="badge ${PAY_CLASS[d.statut_paiement]||''}">${PAY_LABEL[d.statut_paiement]||esc(d.statut_paiement||'—')}</span></div>
     <div class="row"><span>Engin</span><span>${ENGIN_LABEL[d.type_engin]||esc(d.type_engin)}</span></div>
     <div class="row"><span>Téléphone</span><span><a href="tel:${esc(d.telephone)}">${esc(d.telephone)}</a></span></div>
     <div class="row"><span>Adresse</span><span>${esc(d.adresse)}</span></div>

@@ -604,13 +604,20 @@ alter table public.demandes_immatriculation enable row level security;
 insert into public.institutions (id, name) values ('immatriculation', 'Service Immatriculation')
 on conflict (id) do nothing;
 
--- Lecture : demandeur, admin, OU agent du service immatriculation.
+-- Paiement préalable (Trésor Pay) : une demande n'atteint l'agent qu'une fois payée.
+alter table public.demandes_immatriculation add column if not exists statut_paiement text not null default 'en_attente'; -- en_attente / paye / echoue
+alter table public.demandes_immatriculation add column if not exists paiement_ref text;
+alter table public.demandes_immatriculation add column if not exists paid_at timestamptz;
+
+-- Lecture : demandeur (les siennes), admin (tout), agent service (seulement PAYÉES).
 drop policy if exists "demandes_immat_select_own" on public.demandes_immatriculation;
 create policy "demandes_immat_select_own" on public.demandes_immatriculation
   for select to authenticated using (
     user_id = auth.uid()
-    or exists (select 1 from public.profiles p where p.id = auth.uid()
-      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation')))
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+    or (statut_paiement = 'paye' and exists (
+          select 1 from public.profiles p where p.id = auth.uid()
+            and p.role = 'agent' and p.institution_id = 'immatriculation'))
   );
 drop policy if exists "demandes_immat_insert_own" on public.demandes_immatriculation;
 create policy "demandes_immat_insert_own" on public.demandes_immatriculation
