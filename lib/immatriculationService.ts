@@ -60,6 +60,7 @@ export interface DemandeImmat {
   dmc_url: string | null;
   montant: number;
   statut: string;
+  statut_paiement: string;
   tracking: string | null;
   created_at: string;
 }
@@ -115,6 +116,7 @@ export async function submitDemandeImmatriculation(
       dmc_url: input.dmc?.uri ?? null,
       montant: IMMAT_FEE_FCFA,
       statut: 'en attente',
+      statut_paiement: 'en_attente',
       tracking,
       created_at: new Date().toISOString(),
     };

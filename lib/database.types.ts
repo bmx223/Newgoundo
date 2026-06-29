@@ -200,6 +200,15 @@ export interface Database {
           dmc_url: string | null;
           montant: number;
           statut: string;
+          statut_paiement: string;
+          paiement_ref: string | null;
+          paid_at: string | null;
+          risk_score: number | null;
+          risk_level: string | null;
+          risk_flags: unknown;
+          doc_hashes: unknown;
+          extracted_data: unknown;
+          analyzed_at: string | null;
           tracking: string | null;
           created_at: string;
           updated_at: string;
@@ -218,6 +227,9 @@ export interface Database {
           dmc_url?: string | null;
           montant?: number;
           statut?: string;
+          statut_paiement?: string;
+          paiement_ref?: string | null;
+          paid_at?: string | null;
           tracking?: string | null;
         };
         Update: Partial<Database['public']['Tables']['demandes_immatriculation']['Insert']>;

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, countUnreadNotifications, DenonciationRow } from '../../lib/reportService';
@@ -156,7 +157,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Notifications${unread > 0 ? `, ${unread} non lues` : ''}`}
             >
-              <Text style={styles.bellIcon}>🔔</Text>
+              <MaterialCommunityIcons name="bell-outline" size={20} color={colors.text} />
               {unread > 0 && (
                 <View style={styles.bellBadge}>
                   <Text style={styles.bellBadgeText}>{unread > 9 ? '9+' : unread}</Text>
@@ -188,21 +189,32 @@ export default function HomeScreen() {
         )}
 
         <View style={styles.sosCard}>
-          <View style={styles.sosTextContainer}>
-            <Text style={styles.sosTitle}>Besoin d'aide immédiate ?</Text>
-            <Text style={styles.sosDesc}>Contactez directement la ligne d'urgence GOUNDO.</Text>
+          <View style={styles.sosContent}>
+            <View style={styles.sosLeft}>
+              <View style={styles.sosTextContainer}>
+                <Text style={styles.sosTitle}>Besoin d'aide immédiate ?</Text>
+                <Text style={styles.sosDesc}>Contactez directement la ligne d'urgence GOUNDO.</Text>
+              </View>
+              <Animated.View style={{ transform: [{ scale: pulse }] }}>
+                <TouchableOpacity
+                  style={styles.sosButton}
+                  activeOpacity={0.9}
+                  onPress={openEmergency}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ouvrir les numéros d'urgence"
+                >
+                  <Text style={styles.sosButtonText}>📞 APPELER SOS</Text>
+                </TouchableOpacity>
+              </Animated.View>
+            </View>
+            <View style={styles.sosRight}>
+              <Image
+                source={require('../../assets/sos-shield.jpg')}
+                style={styles.sosImage}
+                resizeMode="contain"
+              />
+            </View>
           </View>
-          <Animated.View style={{ transform: [{ scale: pulse }] }}>
-            <TouchableOpacity
-              style={styles.sosButton}
-              activeOpacity={0.9}
-              onPress={openEmergency}
-              accessibilityRole="button"
-              accessibilityLabel="Ouvrir les numéros d'urgence"
-            >
-              <Text style={styles.sosButtonText}>📞 APPELER SOS</Text>
-            </TouchableOpacity>
-          </Animated.View>
         </View>
 
         <Text style={styles.sectionTitle}>Actions Rapides</Text>
@@ -303,23 +315,42 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   sosCard: {
     backgroundColor: colors.primary,
     borderRadius: radius.xxl,
-    padding: spacing.xxl,
+    padding: spacing.xl,
     marginHorizontal: spacing.xl,
     marginBottom: spacing.xxl,
     ...shadows.lg,
   },
-  sosTextContainer: { marginBottom: spacing.xl },
-  sosTitle: { fontSize: 18, fontWeight: '800', color: colors.white, marginBottom: 6 },
-  sosDesc: { fontSize: 13, color: 'rgba(255,255,255,0.85)', lineHeight: 18 },
+  sosContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  sosLeft: {
+    flex: 1,
+  },
+  sosRight: {
+    width: 90,
+    height: 90,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sosImage: {
+    width: '100%',
+    height: '100%',
+  },
+  sosTextContainer: { marginBottom: spacing.lg },
+  sosTitle: { fontSize: 16, fontWeight: '800', color: colors.white, marginBottom: 4 },
+  sosDesc: { fontSize: 12, color: 'rgba(255,255,255,0.85)', lineHeight: 16 },
   sosButton: {
     backgroundColor: colors.danger,
-    height: 52,
+    height: 44,
     borderRadius: radius.pill,
     justifyContent: 'center',
     alignItems: 'center',
     ...shadows.md,
   },
-  sosButtonText: { color: colors.white, fontWeight: '700', fontSize: 15, letterSpacing: 0.5 },
+  sosButtonText: { color: colors.white, fontWeight: '700', fontSize: 13, letterSpacing: 0.5 },
   sectionTitle: { ...typography.h3, marginHorizontal: spacing.xl, marginBottom: spacing.lg },
   grid: {
     flexDirection: 'row',

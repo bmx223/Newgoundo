@@ -4,19 +4,21 @@
  * certificat de résidence, justificatif de propriété, DMC remplie et signée),
  * avec validation stricte des fichiers (PDF/PNG/JPG, ≤ 5 Mo).
  */
-import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, Alert, Platform, Linking } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { validatePhone } from '../../lib/validation';
 import {
   submitDemandeImmatriculation,
+  fetchDemandesImmatriculation,
   validateDoc,
   IMMAT_FEE_FCFA,
   PickedDoc,
+  DemandeImmat,
 } from '../../lib/immatriculationService';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
@@ -33,12 +35,23 @@ const ENGINS = [
   { id: 'tricycle', label: '🛺 Tricycle' },
 ];
 
+const PAY_LABEL: Record<string, string> = {
+  en_attente: 'En attente de paiement', paye: 'Payé ✓', echoue: 'Paiement échoué',
+};
+const STATUT_LABEL: Record<string, string> = {
+  'en attente': 'Reçue', 'en cours': 'En cours', 'validée': 'Validée', 'rejetée': 'Rejetée',
+};
+
 export default function ImmatriculationScreen() {
   const router = useRouter();
   const { isDemo, user } = useAuth();
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const userId = isDemo ? 'demo-user-id' : user?.id ?? '';
+
+  const [mode, setMode] = useState<'list' | 'form'>('list');
+  const [demandes, setDemandes] = useState<DemandeImmat[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [typeEngin, setTypeEngin] = useState('moto');
   const [nom, setNom] = useState('');
@@ -50,6 +63,33 @@ export default function ImmatriculationScreen() {
   const [propriete, setPropriete] = useState<PickedDoc | null>(null);
   const [dmc, setDmc] = useState<PickedDoc | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setDemandes(await fetchDemandesImmatriculation(userId));
+    } catch {
+      setDemandes([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const resetForm = () => {
+    setTypeEngin('moto'); setNom(''); setPrenom(''); setTelephone(''); setAdresse('');
+    setPieceIdentite(null); setResidence(null); setPropriete(null); setDmc(null);
+  };
+
+  const payer = () =>
+    notify(
+      'Paiement — Trésor Pay',
+      `Le paiement de ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA via Trésor Pay sera bientôt disponible. Une fois payée, votre demande sera transmise au service pour traitement.`
+    );
 
   const pickDoc = async (setter: (d: PickedDoc) => void) => {
     const res = await DocumentPicker.getDocumentAsync({
@@ -91,8 +131,14 @@ export default function ImmatriculationScreen() {
         justificatifPropriete: propriete,
         dmc,
       });
-      notify('Demande envoyée', `Votre demande d'immatriculation a été enregistrée.\nN° de suivi : ${tracking}`);
-      router.back();
+      notify(
+        'Demande enregistrée',
+        `N° de suivi : ${tracking}\n\nProchaine étape : payer ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA pour transmettre votre demande au service.`
+      );
+      resetForm();
+      setMode('list');
+      setLoading(true);
+      load();
     } catch (e: any) {
       notify('Échec', e?.message || "Impossible d'envoyer la demande.");
     } finally {
@@ -103,13 +149,60 @@ export default function ImmatriculationScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Retour">
+        <TouchableOpacity onPress={() => (mode === 'form' ? setMode('list') : router.back())} accessibilityRole="button" accessibilityLabel="Retour">
           <Text style={styles.back}>‹ Retour</Text>
         </TouchableOpacity>
-        <Text style={styles.title} numberOfLines={1}>Demande d'immatriculation</Text>
+        <Text style={styles.title} numberOfLines={1}>{mode === 'form' ? 'Nouvelle demande' : "Mes demandes"}</Text>
         <View style={{ width: 60 }} />
       </View>
 
+      {mode === 'list' ? (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.feeNote}>
+            <Text style={styles.feeEmoji}>💳</Text>
+            <Text style={styles.feeText}>
+              Coût légal : <Text style={styles.feeAmount}>{IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>, à régler après l'envoi.
+            </Text>
+          </View>
+
+          <TouchableOpacity style={styles.newBtn} onPress={() => setMode('form')} accessibilityRole="button" accessibilityLabel="Nouvelle demande">
+            <Text style={styles.newBtnText}>＋  Nouvelle demande d'immatriculation</Text>
+          </TouchableOpacity>
+
+          {loading ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
+          ) : demandes.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyEmoji}>📋</Text>
+              <Text style={styles.emptyText}>Aucune demande pour le moment.</Text>
+            </View>
+          ) : (
+            demandes.map((d) => (
+              <View key={d.id} style={styles.demCard}>
+                <View style={styles.demTop}>
+                  <Text style={styles.demTitle}>{d.type_engin === 'tricycle' ? '🛺 Tricycle' : '🏍️ Moto'}</Text>
+                  <Text style={styles.demTrack}>N° {d.tracking || '—'}</Text>
+                </View>
+                <View style={styles.demRow}>
+                  <Text style={styles.demLabel}>Traitement</Text>
+                  <Text style={styles.demVal}>{STATUT_LABEL[d.statut] || d.statut}</Text>
+                </View>
+                <View style={styles.demRow}>
+                  <Text style={styles.demLabel}>Paiement</Text>
+                  <Text style={[styles.payBadge, d.statut_paiement === 'paye' ? styles.payOk : d.statut_paiement === 'echoue' ? styles.payKo : styles.payWait]}>
+                    {PAY_LABEL[d.statut_paiement] || d.statut_paiement}
+                  </Text>
+                </View>
+                {d.statut_paiement !== 'paye' ? (
+                  <TouchableOpacity style={styles.payBtn} onPress={payer} accessibilityRole="button">
+                    <Text style={styles.payBtnText}>💳  Payer {IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      ) : (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* Note informative — coût légal */}
         <View style={styles.feeNote}>
@@ -162,6 +255,7 @@ export default function ImmatriculationScreen() {
           En envoyant, vous certifiez l'exactitude des informations et l'authenticité des documents fournis.
         </Text>
       </ScrollView>
+      )}
     </SafeAreaView>
   );
 }
@@ -310,4 +404,44 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     dmcDownloadText: { fontSize: 14, fontWeight: '700', color: colors.info },
     disclaimer: { ...typography.label, color: colors.textFaint, textAlign: 'center', marginTop: spacing.lg, lineHeight: 16 },
+    newBtn: {
+      borderWidth: 1.5,
+      borderColor: colors.primary,
+      borderStyle: 'dashed',
+      borderRadius: radius.lg,
+      paddingVertical: spacing.lg,
+      alignItems: 'center',
+      marginBottom: spacing.lg,
+    },
+    newBtnText: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+    emptyBox: { alignItems: 'center', paddingVertical: spacing.xxxl },
+    emptyEmoji: { fontSize: 40, marginBottom: spacing.md },
+    emptyText: { ...typography.caption },
+    demCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.md,
+      ...shadows.sm,
+    },
+    demTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
+    demTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
+    demTrack: { ...typography.label, color: colors.textFaint },
+    demRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
+    demLabel: { fontSize: 13, color: colors.textMuted },
+    demVal: { fontSize: 13, fontWeight: '700', color: colors.text },
+    payBadge: { fontSize: 12, fontWeight: '800', paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden' },
+    payWait: { backgroundColor: colors.warningLight, color: colors.warningDark },
+    payOk: { backgroundColor: colors.successLight, color: colors.success },
+    payKo: { backgroundColor: colors.dangerLight, color: colors.dangerDark },
+    payBtn: {
+      marginTop: spacing.md,
+      backgroundColor: colors.primary,
+      borderRadius: radius.pill,
+      paddingVertical: spacing.md,
+      alignItems: 'center',
+    },
+    payBtnText: { color: colors.white, fontSize: 14, fontWeight: '800' },
   });

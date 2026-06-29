@@ -19,13 +19,16 @@ export function sanitizeText(input: string, max = DESCRIPTION_MAX): string {
 export function normalizePhone(raw: string): string {
   const cleaned = raw.replace(/[^\d+]/g, '');
   if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.startsWith('00223')) return `+223${cleaned.slice(5)}`;
   return `+223${cleaned}`;
 }
 
 export function validatePhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length < PHONE_MIN_DIGITS) {
-    return 'Numéro de téléphone invalide.';
+  const cleaned = raw.replace(/[^\d+]/g, '');
+  // Regex pour le format malien : indicatif optionnel (+223 ou 00223) + 8 chiffres commençant par 2, 4, 5, 6, 7, 8, 9
+  const maliPhoneRegex = /^(?:\+223|00223)?[2456789]\d{7}$/;
+  if (!maliPhoneRegex.test(cleaned)) {
+    return 'Numéro de téléphone malien invalide (8 chiffres requis, ex: 70 00 00 00).';
   }
   return null;
 }
