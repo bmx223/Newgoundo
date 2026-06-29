@@ -11,14 +11,15 @@ import { spacing, radius, useTheme, Palette, Typography } from '../theme';
 
 export const OFFICIAL_NEWS_URL = 'https://securite.gouv.ml/actualites';
 
-export function OfficialNewsView() {
+export function OfficialNewsView({ url }: { url?: string }) {
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   const webRef = useRef<WebView>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  const openExternally = () => Linking.openURL(OFFICIAL_NEWS_URL).catch(() => {});
+  const target = url || OFFICIAL_NEWS_URL;
+  const openExternally = () => Linking.openURL(target).catch(() => {});
 
   const readerJs = useMemo(
     () => `
@@ -83,7 +84,7 @@ export function OfficialNewsView() {
       ) : (
         <WebView
           ref={webRef}
-          source={{ uri: OFFICIAL_NEWS_URL }}
+          source={{ uri: target }}
           injectedJavaScript={readerJs}
           onLoadStart={() => setLoading(true)}
           onLoadEnd={() => { setLoading(false); webRef.current?.injectJavaScript(readerJs); }}

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, ScrollView, TouchableOpacity, ActivityIndicator
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { fetchActualites, ActualiteRow } from '../../lib/reportService';
-import { OfficialNewsView } from '../../components/OfficialNewsView';
+import { OfficialNewsList } from '../../components/OfficialNewsList';
 import { useTheme, Palette } from '../../theme';
 
 /**
@@ -140,7 +140,7 @@ export default function ActualitesScreen() {
       <View style={styles.content}>
         {visitedOfficielles && (
           <View style={[styles.fill, activeTab === 'officielles' ? null : styles.hidden]}>
-            <OfficialNewsView />
+            <OfficialNewsList />
           </View>
         )}
         {activeTab !== 'officielles' && <View style={styles.fill}>{renderList()}</View>}
