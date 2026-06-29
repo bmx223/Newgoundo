@@ -91,7 +91,9 @@ export function OfficialNewsView() {
           onHttpError={() => { setError(true); setLoading(false); }}
           startInLoadingState={false}
           allowsBackForwardNavigationGestures
-          style={{ backgroundColor: colors.background }}
+          nestedScrollEnabled
+          scrollEnabled
+          style={styles.web}
         />
       )}
 
@@ -108,6 +110,7 @@ export function OfficialNewsView() {
 const makeStyles = (colors: Palette, typography: Typography) =>
   StyleSheet.create({
     wrap: { flex: 1 },
+    web: { flex: 1, backgroundColor: colors.background },
     loadingOverlay: {
       ...StyleSheet.absoluteFillObject,
       alignItems: 'center',

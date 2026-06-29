@@ -27,6 +27,14 @@ export default function ActualitesScreen() {
   const [news, setNews] = useState<ActualiteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('toutes');
+  // Monte la WebView officielle au 1er accès, puis la garde montée (évite le
+  // rechargement quand on change d'onglet et qu'on revient).
+  const [visitedOfficielles, setVisitedOfficielles] = useState(false);
+
+  const selectTab = (id: string) => {
+    if (id === 'officielles') setVisitedOfficielles(true);
+    setActiveTab(id);
+  };
 
   useEffect(() => {
     loadActualites();
@@ -116,7 +124,7 @@ export default function ActualitesScreen() {
               <TouchableOpacity
                 key={tab.id}
                 style={[styles.tab, active && styles.tabActive]}
-                onPress={() => setActiveTab(tab.id)}
+                onPress={() => selectTab(tab.id)}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={tab.label}
@@ -128,9 +136,14 @@ export default function ActualitesScreen() {
         </ScrollView>
       </View>
 
-      {/* Contenu : WebView pour « Officielles », sinon liste filtrée */}
+      {/* Contenu : WebView pour « Officielles » (gardée montée), sinon liste filtrée */}
       <View style={styles.content}>
-        {activeTab === 'officielles' ? <OfficialNewsView /> : renderList()}
+        {visitedOfficielles && (
+          <View style={[styles.fill, activeTab === 'officielles' ? null : styles.hidden]}>
+            <OfficialNewsView />
+          </View>
+        )}
+        {activeTab !== 'officielles' && <View style={styles.fill}>{renderList()}</View>}
       </View>
     </SafeAreaView>
   );
@@ -153,6 +166,8 @@ const makeStyles = (colors: Palette) =>
     tabLabel: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
     tabLabelActive: { color: colors.white },
     content: { flex: 1 },
+    fill: { flex: 1 },
+    hidden: { display: 'none' },
     scrollContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 30 },
     loadingContainer: { paddingVertical: 40, alignItems: 'center', paddingHorizontal: 24 },
     loadingText: { marginTop: 12, color: colors.textMuted, fontSize: 14, textAlign: 'center' },
