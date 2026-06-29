@@ -16,6 +16,7 @@ import {
   submitDemandeImmatriculation,
   fetchDemandesImmatriculation,
   validateDoc,
+  validateDocQuality,
   IMMAT_FEE_FCFA,
   PickedDoc,
   DemandeImmat,
@@ -102,6 +103,11 @@ export default function ImmatriculationScreen() {
     const err = validateDoc(doc);
     if (err) {
       notify('Fichier non valide', err);
+      return;
+    }
+    const qualityErr = await validateDocQuality(doc);
+    if (qualityErr) {
+      notify('Qualité insuffisante', qualityErr);
       return;
     }
     setter(doc);

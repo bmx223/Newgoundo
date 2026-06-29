@@ -5,6 +5,7 @@
  * strictement les fichiers, et enregistre la demande (documents dans un bucket
  * PRIVÉ). Aligné sur les conventions GOUNDO (mode démo + réel).
  */
+import { Image } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { checkDemoMode } from './reportService';
@@ -30,6 +31,41 @@ export function validateDoc(doc: PickedDoc | null | undefined): string | null {
   const okMime = !doc.mimeType || ACCEPTED_MIME.includes(doc.mimeType);
   if (!okExt || !okMime) return 'Format non accepté. Utilisez un fichier PDF, PNG ou JPG.';
   if (doc.size != null && doc.size > MAX_DOC_BYTES) return 'Fichier trop volumineux. Taille maximale : 5 Mo.';
+  return null;
+}
+
+// Contrôle qualité des photos (anti-capture illisible). Seuils volontairement
+// prudents : on bloque les images trop petites / trop compressées pour être lues.
+// La netteté fine (flou) et l'authenticité sont vérifiées côté serveur (Phase 1b).
+const MIN_IMG_BYTES = 25 * 1024; // 25 Ko
+const MIN_IMG_DIM = 700; // px sur le plus petit côté
+
+function isPdf(doc: PickedDoc): boolean {
+  return !!doc.mimeType?.includes('pdf') || doc.name.toLowerCase().endsWith('.pdf');
+}
+
+function imageSize(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    Image.getSize(uri, (width, height) => resolve({ width, height }), reject);
+  });
+}
+
+/**
+ * Contrôle qualité d'un document : pour une PHOTO, exige une résolution et une
+ * taille suffisantes (lisibilité). Les PDF ne sont pas évalués. Renvoie une
+ * erreur lisible ou null. Dégradation gracieuse si les dimensions sont illisibles.
+ */
+export async function validateDocQuality(doc: PickedDoc): Promise<string | null> {
+  if (isPdf(doc)) return null;
+  if (doc.size != null && doc.size < MIN_IMG_BYTES)
+    return 'Image de trop basse qualité. Reprenez la photo, bien nette et lisible.';
+  try {
+    const { width, height } = await imageSize(doc.uri);
+    if (Math.min(width, height) < MIN_IMG_DIM)
+      return 'Photo trop petite pour être lisible. Reprenez-la de plus près, document bien à plat et net.';
+  } catch {
+    // dimensions indisponibles : on ne bloque pas
+  }
   return null;
 }
 
