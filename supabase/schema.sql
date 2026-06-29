@@ -651,6 +651,7 @@ alter table public.demandes_immatriculation add column if not exists risk_score 
 alter table public.demandes_immatriculation add column if not exists risk_level text;
 alter table public.demandes_immatriculation add column if not exists risk_flags jsonb not null default '[]'::jsonb;
 alter table public.demandes_immatriculation add column if not exists doc_hashes jsonb;
+alter table public.demandes_immatriculation add column if not exists extracted_data jsonb;  -- OCR/champs (Phase 1b)
 alter table public.demandes_immatriculation add column if not exists analyzed_at timestamptz;
 create index if not exists demandes_immat_dochashes_idx on public.demandes_immatriculation using gin (doc_hashes);
 
