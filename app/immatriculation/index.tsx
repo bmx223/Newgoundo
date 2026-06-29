@@ -36,6 +36,9 @@ const ENGINS = [
   { id: 'tricycle', label: '🛺 Tricycle' },
 ];
 
+// Compte de test autorisé à créer plusieurs demandes (le reste : 1 seule par personne).
+const TEST_EMAIL = 'diosaoretra2@gmail.com';
+
 const PAY_LABEL: Record<string, string> = {
   en_attente: 'En attente de paiement', paye: 'Payé ✓', echoue: 'Paiement échoué',
 };
@@ -171,9 +174,15 @@ export default function ImmatriculationScreen() {
             </Text>
           </View>
 
-          <TouchableOpacity style={styles.newBtn} onPress={() => setMode('form')} accessibilityRole="button" accessibilityLabel="Nouvelle demande">
-            <Text style={styles.newBtnText}>＋  Nouvelle demande d'immatriculation</Text>
-          </TouchableOpacity>
+          {demandes.length === 0 || user?.email === TEST_EMAIL ? (
+            <TouchableOpacity style={styles.newBtn} onPress={() => setMode('form')} accessibilityRole="button" accessibilityLabel="Nouvelle demande">
+              <Text style={styles.newBtnText}>＋  Nouvelle demande d'immatriculation</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.limitNote}>
+              <Text style={styles.limitText}>Vous avez déjà une demande d'immatriculation. Une seule demande est autorisée par personne.</Text>
+            </View>
+          )}
 
           {loading ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
@@ -420,6 +429,13 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       marginBottom: spacing.lg,
     },
     newBtnText: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+    limitNote: {
+      backgroundColor: colors.warningLight,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+    },
+    limitText: { fontSize: 13, color: colors.warningDark, lineHeight: 18 },
     emptyBox: { alignItems: 'center', paddingVertical: spacing.xxxl },
     emptyEmoji: { fontSize: 40, marginBottom: spacing.md },
     emptyText: { ...typography.caption },

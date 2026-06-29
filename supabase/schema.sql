@@ -681,6 +681,25 @@ drop trigger if exists trg_immat_analysis on public.demandes_immatriculation;
 create trigger trg_immat_analysis after insert or update on public.demandes_immatriculation
   for each row execute function public.trigger_immat_analysis();
 
+-- Une seule demande d'immatriculation par personne (compte).
+-- Exception temporaire : le compte de test (à retirer en production).
+create or replace function public.enforce_one_immat_demande()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_test uuid;
+begin
+  select id into v_test from auth.users where email = 'diosaoretra2@gmail.com';
+  if new.user_id is distinct from v_test
+     and exists (select 1 from public.demandes_immatriculation where user_id = new.user_id) then
+    raise exception 'Vous avez déjà soumis une demande d''immatriculation.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.enforce_one_immat_demande() from public, anon, authenticated;
+
+drop trigger if exists trg_one_immat_demande on public.demandes_immatriculation;
+create trigger trg_one_immat_demande before insert on public.demandes_immatriculation
+  for each row execute function public.enforce_one_immat_demande();
+
 -- Bucket PRIVÉ dédié aux documents (sensibles) : nommage "{user_id}/...".
 insert into storage.buckets (id, name, public)
 values ('immatriculation', 'immatriculation', false)
