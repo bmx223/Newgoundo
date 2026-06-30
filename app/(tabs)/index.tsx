@@ -145,6 +145,27 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
+        <View style={styles.officialBar}>
+          <View style={styles.officialRow}>
+            <Image
+              source={require('../../assets/mali-emblem.png')}
+              style={styles.officialEmblem}
+              resizeMode="contain"
+              accessibilityLabel="Emblème de la République du Mali"
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.officialCountry}>République du Mali</Text>
+              <Text style={styles.officialMinistry} numberOfLines={2}>
+                Ministère de la Sécurité et de la Protection Civile
+              </Text>
+            </View>
+          </View>
+          <View style={styles.officialBrandRow}>
+            <Text style={styles.officialBrand}>GOUNDO</Text>
+            <Text style={styles.officialTagline}>Sécurité citoyenne</Text>
+          </View>
+        </View>
+
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.welcomeText}>Bonjour,</Text>
@@ -258,13 +279,28 @@ export default function HomeScreen() {
 const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scrollContent: { paddingBottom: 40 },
+  officialBar: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    borderBottomLeftRadius: radius.xxl,
+    borderBottomRightRadius: radius.xxl,
+  },
+  officialRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  officialEmblem: { width: 40, height: 40 },
+  officialCountry: { fontSize: 11, color: 'rgba(255,255,255,0.82)', letterSpacing: 0.3 },
+  officialMinistry: { fontSize: 12.5, fontWeight: '700', color: colors.white, lineHeight: 16, marginTop: 1 },
+  officialBrandRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: spacing.md },
+  officialBrand: { fontSize: 23, fontWeight: '900', color: colors.white, letterSpacing: 1.5 },
+  officialTagline: { fontSize: 11, color: 'rgba(255,255,255,0.82)', marginBottom: 3 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xxl,
-    marginBottom: spacing.xxl,
+    paddingTop: spacing.lg,
+    marginBottom: spacing.xl,
   },
   welcomeText: { ...typography.caption },
   userName: { ...typography.h2 },
