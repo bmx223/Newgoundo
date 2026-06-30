@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,12 +8,10 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
-  Animated,
-  Easing,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, countUnreadNotifications, DenonciationRow } from '../../lib/reportService';
@@ -54,18 +52,6 @@ export default function HomeScreen() {
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  const pulse = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1.06, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
 
   const userName = isDemo
     ? 'Citoyen (Démo)'
@@ -209,52 +195,40 @@ export default function HomeScreen() {
           </View>
         )}
 
-        <View style={styles.sosCard}>
-          <View style={styles.sosContent}>
-            <View style={styles.sosLeft}>
-              <View style={styles.sosTextContainer}>
-                <Text style={styles.sosTitle}>Besoin d'aide immédiate ?</Text>
-                <Text style={styles.sosDesc}>Contactez directement la ligne d'urgence GOUNDO.</Text>
-              </View>
-              <Animated.View style={{ transform: [{ scale: pulse }] }}>
-                <TouchableOpacity
-                  style={styles.sosButton}
-                  activeOpacity={0.9}
-                  onPress={openEmergency}
-                  accessibilityRole="button"
-                  accessibilityLabel="Ouvrir les numéros d'urgence"
-                >
-                  <Text style={styles.sosButtonText}>📞 APPELER SOS</Text>
-                </TouchableOpacity>
-              </Animated.View>
-            </View>
-            <View style={styles.sosRight}>
-              <Image
-                source={require('../../assets/sos-shield.jpg')}
-                style={styles.sosImage}
-                resizeMode="contain"
-              />
-            </View>
+        <TouchableOpacity
+          style={styles.sosCard}
+          activeOpacity={0.9}
+          onPress={openEmergency}
+          accessibilityRole="button"
+          accessibilityLabel="Ouvrir les numéros d'urgence"
+        >
+          <View style={styles.sosTextContainer}>
+            <Text style={styles.sosTitle}>Besoin d'aide immédiate ?</Text>
+            <Text style={styles.sosDesc}>Appel direct aux secours</Text>
           </View>
-        </View>
+          <View style={styles.sosButton}>
+            <MaterialCommunityIcons name="phone" size={16} color={colors.white} />
+            <Text style={styles.sosButtonText}>Urgence</Text>
+          </View>
+        </TouchableOpacity>
 
-        <Text style={styles.sectionTitle}>Actions Rapides</Text>
+        <Text style={styles.sectionTitle}>Services</Text>
         <View style={styles.grid}>
-          <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.dangerLight }]} onPress={() => router.push('/(tabs)/signaler')}>
-            <Text style={styles.gridEmoji}>🚨</Text>
-            <Text style={[styles.gridLabel, { color: colors.dangerDark }]}>Signaler</Text>
+          <TouchableOpacity style={styles.gridItem} onPress={() => router.push('/(tabs)/signaler')}>
+            <MaterialCommunityIcons name="alert-outline" size={24} color={colors.danger} />
+            <Text style={styles.gridLabel}>Signaler</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.primaryLight }]} onPress={() => router.push('/(tabs)/suivi')}>
-            <Text style={styles.gridEmoji}>📍</Text>
-            <Text style={[styles.gridLabel, { color: colors.primaryDark }]}>Suivi</Text>
+          <TouchableOpacity style={styles.gridItem} onPress={() => router.push('/(tabs)/suivi')}>
+            <MaterialCommunityIcons name="map-marker-outline" size={24} color={colors.info} />
+            <Text style={styles.gridLabel}>Suivi</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.warningLight }]} onPress={() => router.push('/(tabs)/actualites')}>
-            <Text style={styles.gridEmoji}>💬</Text>
-            <Text style={[styles.gridLabel, { color: colors.warningDark }]}>Actualités</Text>
+          <TouchableOpacity style={styles.gridItem} onPress={() => router.push('/(tabs)/actualites')}>
+            <MaterialCommunityIcons name="newspaper-variant-outline" size={24} color={colors.warning} />
+            <Text style={styles.gridLabel}>Actualités</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.gridItem, { backgroundColor: colors.infoLight }]} onPress={() => router.push('/vehicules')}>
-            <Text style={styles.gridEmoji}>🏍️</Text>
-            <Text style={[styles.gridLabel, { color: colors.info }]}>Mes Véhicules</Text>
+          <TouchableOpacity style={styles.gridItem} onPress={() => router.push('/vehicules')}>
+            <MaterialCommunityIcons name="motorbike" size={24} color={colors.primary} />
+            <Text style={styles.gridLabel}>Mes véhicules</Text>
           </TouchableOpacity>
         </View>
 
@@ -349,44 +323,31 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   },
   offlineText: { color: colors.warningDark, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   sosCard: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.xxl,
-    padding: spacing.xl,
-    marginHorizontal: spacing.xl,
-    marginBottom: spacing.xxl,
-    ...shadows.lg,
-  },
-  sosContent: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    backgroundColor: colors.dangerLight,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 12,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
+    marginHorizontal: spacing.xl,
+    marginBottom: spacing.xxl,
   },
-  sosLeft: {
-    flex: 1,
-  },
-  sosRight: {
-    width: 90,
-    height: 90,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sosImage: {
-    width: '100%',
-    height: '100%',
-  },
-  sosTextContainer: { marginBottom: spacing.lg },
-  sosTitle: { fontSize: 16, fontWeight: '800', color: colors.white, marginBottom: 4 },
-  sosDesc: { fontSize: 12, color: 'rgba(255,255,255,0.85)', lineHeight: 16 },
+  sosTextContainer: { flex: 1, marginRight: spacing.md },
+  sosTitle: { fontSize: 14, fontWeight: '700', color: colors.dangerDark, marginBottom: 2 },
+  sosDesc: { fontSize: 12, color: colors.dangerDark },
   sosButton: {
-    backgroundColor: colors.danger,
-    height: 44,
-    borderRadius: radius.pill,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
-    ...shadows.md,
+    gap: 6,
+    backgroundColor: colors.danger,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
   },
-  sosButtonText: { color: colors.white, fontWeight: '700', fontSize: 13, letterSpacing: 0.5 },
+  sosButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
   sectionTitle: { ...typography.h3, marginHorizontal: spacing.xl, marginBottom: spacing.lg },
   grid: {
     flexDirection: 'row',
@@ -398,14 +359,16 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   },
   gridItem: {
     width: '48%',
-    paddingVertical: 18,
-    borderRadius: radius.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadows.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    alignItems: 'flex-start',
+    gap: 8,
   },
-  gridEmoji: { fontSize: 26, marginBottom: spacing.sm },
-  gridLabel: { fontSize: 12, fontWeight: '700' },
+  gridLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
   listHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingRight: spacing.xl, marginBottom: spacing.sm },
   seeAllLink: { fontSize: 13, fontWeight: '600', color: colors.primary },
   loadingContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xxxl, gap: spacing.md },
