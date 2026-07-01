@@ -26,10 +26,10 @@ export default function ActualitesScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [news, setNews] = useState<ActualiteRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('toutes');
-  // Monte la WebView officielle au 1er accès, puis la garde montée (évite le
-  // rechargement quand on change d'onglet et qu'on revient).
-  const [visitedOfficielles, setVisitedOfficielles] = useState(false);
+  const [activeTab, setActiveTab] = useState('officielles');
+  // Monte la WebView officielle dès l’ouverture si l’onglet officiel est actif,
+  // puis la garde montée pour éviter le rechargement quand on change d'onglet.
+  const [visitedOfficielles, setVisitedOfficielles] = useState(true);
 
   const selectTab = (id: string) => {
     if (id === 'officielles') setVisitedOfficielles(true);

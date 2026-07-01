@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Platform } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../hooks/useAuth';
@@ -7,7 +8,8 @@ import { useTranslation, SUPPORTED_LOCALES } from '../../lib/i18n';
 import { fetchDenonciations, deleteAccount } from '../../lib/reportService';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { spacing, radius, useTheme, Palette, Typography, ThemeMode } from '../../theme';
+import { OfficialHeader } from '../../components/OfficialHeader';
+import { spacing, radius, shadows, useTheme, Palette, Typography, ThemeMode } from '../../theme';
 
 const THEME_LABELS: Record<ThemeMode, string> = {
   auto: 'Automatique',
@@ -116,69 +118,75 @@ export default function ProfilScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <OfficialHeader title="Profil" />
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
+        <View style={styles.cardSection}>
+          <View style={styles.header}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
+            </View>
+            <Text style={styles.name}>{displayName}</Text>
+            <Text style={styles.role}>{isDemo ? 'Compte de démonstration' : 'Citoyen vérifié'}</Text>
           </View>
-          <Text style={styles.name}>{displayName}</Text>
-          <Text style={styles.role}>{isDemo ? 'Compte de démonstration' : 'Citoyen vérifié'}</Text>
-        </View>
 
-        <View style={styles.statsRow}>
-          <Card style={styles.statCard}>
-            <Text style={styles.statValue}>{reportCount ?? '—'}</Text>
-            <Text style={styles.statLabel}>Signalements</Text>
+          <View style={styles.statsRow}>
+            <Card style={styles.statCard}>
+              <Text style={styles.statValue}>{reportCount ?? '—'}</Text>
+              <Text style={styles.statLabel}>Signalements</Text>
+            </Card>
+            <Card style={styles.statCard}>
+              <Text style={styles.statValue}>🇲🇱</Text>
+              <Text style={styles.statLabel}>Mali</Text>
+            </Card>
+          </View>
+
+          <Text style={styles.sectionTitle}>{t('profile.settings')}</Text>
+          <Card padded={false}>
+            <Row iconName="map-marker-outline" label="Suivi" onPress={() => router.push('/(tabs)/suivi')} />
+            <Divider />
+            <Row iconName="motorbike" label="Véhicules" onPress={() => router.push('/vehicules')} />
+            <Divider />
+            <Row iconName="translate" label={`${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
+            <Divider />
+            <Row iconName="theme-light-dark" label={`Thème : ${THEME_LABELS[mode]}`} onPress={chooseTheme} />
+            <Divider />
+            <Row iconName="bell-outline" label="Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
+            <Divider />
+            <Row iconName="information-outline" label="À propos" onPress={() => router.push('/legal')} />
           </Card>
-          <Card style={styles.statCard}>
-            <Text style={styles.statValue}>🇲🇱</Text>
-            <Text style={styles.statLabel}>Mali</Text>
-          </Card>
+
+          <Button
+            label="Se déconnecter"
+            onPress={confirmSignOut}
+            variant="ghost"
+            style={{ marginTop: spacing.xl }}
+          />
+
+          <TouchableOpacity
+            style={styles.deleteAccount}
+            onPress={confirmDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Supprimer mon compte"
+          >
+            <Text style={styles.deleteText}>Supprimer mon compte</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.version}>GOUNDO v1.0.0</Text>
         </View>
-
-        <Text style={styles.sectionTitle}>{t('profile.settings')}</Text>
-        <Card padded={false}>
-          <Row label="📍  Suivi de mes signalements" onPress={() => router.push('/(tabs)/suivi')} />
-          <Divider />
-          <Row label="🏍️  Mes Véhicules" onPress={() => router.push('/vehicules')} />
-          <Divider />
-          <Row label={`🌍  ${t('profile.language')} : ${currentLanguage}`} onPress={chooseLanguage} />
-          <Divider />
-          <Row label={`🌗  Thème : ${THEME_LABELS[mode]}`} onPress={chooseTheme} />
-          <Divider />
-          <Row label="🔔  Notifications" onPress={() => Alert.alert('Notifications', 'Gérées dans les réglages du téléphone.')} />
-          <Divider />
-          <Row label="ℹ️  À propos & mentions légales" onPress={() => router.push('/legal')} />
-        </Card>
-
-        <Button
-          label="Se déconnecter"
-          onPress={confirmSignOut}
-          variant="ghost"
-          style={{ marginTop: spacing.xxl }}
-        />
-
-        <TouchableOpacity
-          style={styles.deleteAccount}
-          onPress={confirmDelete}
-          accessibilityRole="button"
-          accessibilityLabel="Supprimer mon compte"
-        >
-          <Text style={styles.deleteText}>Supprimer mon compte</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.version}>GOUNDO v1.0.0</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const Row = ({ label, onPress }: { label: string; onPress: () => void }) => {
+const Row = ({ iconName, label, onPress }: { iconName: string; label: string; onPress: () => void }) => {
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   return (
     <TouchableOpacity style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Text style={styles.rowLabel}>{label}</Text>
+      <View style={styles.rowLeft}>
+        <MaterialCommunityIcons name={iconName as any} size={18} color={colors.primary} style={styles.rowIcon} />
+        <Text style={styles.rowLabel}>{label}</Text>
+      </View>
       <Text style={styles.rowChevron}>›</Text>
     </TouchableOpacity>
   );
@@ -193,6 +201,15 @@ const Divider = () => {
 const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.xl, paddingBottom: 40 },
+  cardSection: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    marginBottom: spacing.xl,
+    ...shadows.sm,
+  },
   header: { alignItems: 'center', marginVertical: spacing.xl },
   avatar: {
     width: 88,
@@ -212,6 +229,8 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   statLabel: { ...typography.caption, marginTop: 4 },
   sectionTitle: { ...typography.label, textTransform: 'uppercase', marginBottom: spacing.sm, marginLeft: spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg },
+  rowLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  rowIcon: { marginRight: spacing.sm },
   rowLabel: { fontSize: 15, fontWeight: '600', color: colors.text },
   rowChevron: { fontSize: 22, color: colors.textFaint },
   divider: { height: 1, backgroundColor: colors.border, marginLeft: spacing.lg },

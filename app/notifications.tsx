@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   fetchNotifications,
   markNotificationRead,
@@ -44,16 +44,23 @@ export default function NotificationsScreen() {
     }
   }, [userId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
   const openNotif = async (n: NotificationRow) => {
     if (!n.lue) {
       markNotificationRead(n.id).catch(() => {});
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, lue: true } : x)));
     }
-    const id = (n.data as { denonciation_id?: string })?.denonciation_id;
+    const data = n.data as { denonciation_id?: string; type?: string; demande_id?: string };
+    if (data?.type === 'immatriculation') {
+      router.push('/immatriculation');
+      return;
+    }
+    const id = data?.denonciation_id;
     if (id) router.push(`/denonciation/${id}`);
   };
 

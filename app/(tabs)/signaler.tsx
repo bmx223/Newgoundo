@@ -23,6 +23,7 @@ import { notifyLocal } from '../../lib/notifications';
 import { validateDescription, sanitizeText, DESCRIPTION_MAX } from '../../lib/validation';
 import { GraviteLevel } from '../../lib/database.types';
 import { Button } from '../../components/ui/Button';
+import { OfficialHeader } from '../../components/OfficialHeader';
 import { VoiceRecorder } from '../../components/VoiceRecorder';
 import { CATEGORIES as categories, GRAVITES as gravites } from '../../lib/categories';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
@@ -180,9 +181,11 @@ export default function SignalerScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <OfficialHeader title="Signaler" />
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <Text style={styles.sectionTitle}>Type d'Incident</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Type d'Incident</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
           {categories.map((cat) => {
             const isSelected = selectedCategory === cat.id;
             return (
@@ -201,9 +204,11 @@ export default function SignalerScreen() {
             );
           })}
         </ScrollView>
+        </View>
 
-        <Text style={styles.sectionTitle}>Niveau de Gravité</Text>
-        <View style={styles.graviteRow}>
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Niveau de Gravité</Text>
+          <View style={styles.graviteRow}>
           {gravites.map((g) => {
             const isSelected = gravite === g.id;
             return (
@@ -220,9 +225,11 @@ export default function SignalerScreen() {
             );
           })}
         </View>
+        </View>
 
-        <Text style={styles.sectionTitle}>Description des Faits</Text>
-        <TextInput
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Description des Faits</Text>
+          <TextInput
           style={styles.textArea}
           placeholder="Décrivez précisément ce qu'il se passe..."
           placeholderTextColor={colors.textFaint}
@@ -235,8 +242,10 @@ export default function SignalerScreen() {
           accessibilityLabel="Description de l'incident"
         />
         <Text style={styles.charCount}>{description.length}/{DESCRIPTION_MAX}</Text>
+        </View>
 
-        <Text style={styles.sectionTitle}>Photo du Sinistre</Text>
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Photo du Sinistre</Text>
         {imageUri ? (
           <View style={styles.previewContainer}>
             <Image source={{ uri: imageUri }} style={styles.previewImage} accessibilityLabel="Aperçu de la photo" />
@@ -256,15 +265,19 @@ export default function SignalerScreen() {
             </TouchableOpacity>
           </View>
         )}
+        </View>
 
-        <Text style={styles.sectionTitle}>Message Vocal</Text>
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Message Vocal</Text>
         <VoiceRecorder
           value={audioUri}
           onChange={setAudioUri}
           onError={(message) => notify('Microphone', message)}
         />
+        </View>
 
-        <Text style={styles.sectionTitle}>Localisation</Text>
+        <View style={styles.cardSection}>
+          <Text style={styles.sectionTitle}>Localisation</Text>
         <View style={styles.locationCard}>
           <View style={styles.locationHeader}>
             <Text style={styles.locationLabel}>📍 Position GPS</Text>
@@ -293,6 +306,7 @@ export default function SignalerScreen() {
             accessibilityLabel="Point de repère"
           />
         </View>
+        </View>
 
         <Button
           label="ENVOYER LE SIGNALEMENT"
@@ -309,18 +323,26 @@ export default function SignalerScreen() {
 
 const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  scrollContent: { paddingBottom: 40, paddingTop: spacing.md },
+  scrollContent: { paddingBottom: 40 },
+  cardSection: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    marginHorizontal: spacing.xl,
+    marginBottom: spacing.xl,
+    ...shadows.sm,
+  },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
     color: colors.text,
-    marginHorizontal: spacing.xl,
-    marginTop: spacing.xl,
     marginBottom: spacing.md,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  categoryScroll: { paddingHorizontal: spacing.xl, gap: spacing.md, paddingBottom: 4 },
+  categoryScroll: { paddingHorizontal: 0, gap: spacing.md, paddingBottom: 4 },
   categoryItem: {
     flexDirection: 'row',
     alignItems: 'center',

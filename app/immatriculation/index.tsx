@@ -6,10 +6,12 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Button } from '../../components/ui/Button';
+import { OfficialHeader } from '../../components/OfficialHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { validatePhone } from '../../lib/validation';
 import {
@@ -20,10 +22,10 @@ import {
   IMMAT_FEE_FCFA,
   PickedDoc,
   DemandeImmat,
+  getImmatSubmissionFeedback,
 } from '../../lib/immatriculationService';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
-// TODO: remplacer par l'URL réelle du modèle officiel de formulaire DMC.
 const DMC_TEMPLATE_URL = 'https://securite.gouv.ml';
 
 function notify(title: string, message: string) {
@@ -43,7 +45,12 @@ const PAY_LABEL: Record<string, string> = {
   en_attente: 'En attente de paiement', paye: 'Payé ✓', echoue: 'Paiement échoué',
 };
 const STATUT_LABEL: Record<string, string> = {
-  'en attente': 'Reçue', 'en cours': 'En cours', 'validée': 'Validée', 'rejetée': 'Rejetée',
+  'en attente': 'Reçue',
+  'en cours': 'En cours',
+  'validée': 'Validée',
+  'rejetée': 'Rejetée',
+  'rejeté': 'Rejetée',
+  'REJETÉ': 'Rejetée',
 };
 
 export default function ImmatriculationScreen() {
@@ -67,6 +74,8 @@ export default function ImmatriculationScreen() {
   const [propriete, setPropriete] = useState<PickedDoc | null>(null);
   const [dmc, setDmc] = useState<PickedDoc | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [feedback, setFeedback] = useState<ReturnType<typeof getImmatSubmissionFeedback>>(null);
 
   const load = useCallback(async () => {
     try {
@@ -96,13 +105,20 @@ export default function ImmatriculationScreen() {
     );
 
   const pickDoc = async (setter: (d: PickedDoc) => void) => {
-    const res = await DocumentPicker.getDocumentAsync({
-      type: ['application/pdf', 'image/png', 'image/jpeg'],
-      copyToCacheDirectory: true,
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (perm.status !== 'granted') {
+      notify('Permission requise', 'L’accès à la caméra est nécessaire pour capturer les documents.');
+      return;
+    }
+
+    const res = await ImagePicker.launchCameraAsync({
+      quality: 0.85,
+      allowsEditing: false,
+      exif: false,
     });
     if (res.canceled || !res.assets?.[0]) return;
     const a = res.assets[0];
-    const doc: PickedDoc = { uri: a.uri, name: a.name, size: a.size, mimeType: a.mimeType };
+    const doc: PickedDoc = { uri: a.uri, name: `capture-${Date.now()}.jpg`, size: a.fileSize, mimeType: 'image/jpeg' };
     const err = validateDoc(doc);
     if (err) {
       notify('Fichier non valide', err);
@@ -127,8 +143,10 @@ export default function ImmatriculationScreen() {
     if (!dmc) return notify('Document requis', 'Ajoutez le formulaire DMC rempli et signé.');
 
     setSubmitting(true);
+    setAnalyzing(true);
+    setFeedback(getImmatSubmissionFeedback({ isAnalyzing: true }));
     try {
-      const { tracking } = await submitDemandeImmatriculation({
+      const { tracking, decision } = await submitDemandeImmatriculation({
         userId,
         typeEngin,
         nom: nom.trim(),
@@ -140,6 +158,7 @@ export default function ImmatriculationScreen() {
         justificatifPropriete: propriete,
         dmc,
       });
+      setFeedback(getImmatSubmissionFeedback({ decision }));
       notify(
         'Demande enregistrée',
         `N° de suivi : ${tracking}\n\nProchaine étape : payer ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA pour transmettre votre demande au service.`
@@ -149,32 +168,39 @@ export default function ImmatriculationScreen() {
       setLoading(true);
       load();
     } catch (e: any) {
+      setFeedback(getImmatSubmissionFeedback({
+        decision: {
+          statut: 'rejetée',
+          statut_paiement: 'echoue',
+          requiresReview: true,
+          message: e?.message || 'Une erreur est survenue pendant l’analyse de la demande.',
+        },
+      }));
       notify('Échec', e?.message || "Impossible d'envoyer la demande.");
     } finally {
       setSubmitting(false);
+      setAnalyzing(false);
     }
   };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => (mode === 'form' ? setMode('list') : router.back())} accessibilityRole="button" accessibilityLabel="Retour">
-          <Text style={styles.back}>‹ Retour</Text>
-        </TouchableOpacity>
-        <Text style={styles.title} numberOfLines={1}>{mode === 'form' ? 'Nouvelle demande' : "Mes demandes"}</Text>
-        <View style={{ width: 60 }} />
-      </View>
+      <OfficialHeader
+        title={mode === 'form' ? 'Nouvelle demande' : 'Immatriculation'}
+        onBack={mode === 'form' ? () => setMode('list') : () => router.back()}
+      />
 
       {mode === 'list' ? (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.feeNote}>
-            <Text style={styles.feeEmoji}>💳</Text>
-            <Text style={styles.feeText}>
-              Coût légal : <Text style={styles.feeAmount}>{IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>, à régler après l'envoi.
-            </Text>
-          </View>
+          <View style={styles.cardSection}>
+            <View style={styles.feeNote}>
+              <Text style={styles.feeEmoji}>💳</Text>
+              <Text style={styles.feeText}>
+                Coût légal : <Text style={styles.feeAmount}>{IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>, à régler après l'envoi.
+              </Text>
+            </View>
 
-          {demandes.length === 0 || user?.email === TEST_EMAIL ? (
+            {demandes.length === 0 || user?.email === TEST_EMAIL ? (
             <TouchableOpacity style={styles.newBtn} onPress={() => setMode('form')} accessibilityRole="button" accessibilityLabel="Nouvelle demande">
               <Text style={styles.newBtnText}>＋  Nouvelle demande d'immatriculation</Text>
             </TouchableOpacity>
@@ -183,6 +209,7 @@ export default function ImmatriculationScreen() {
               <Text style={styles.limitText}>Vous avez déjà une demande d'immatriculation. Une seule demande est autorisée par personne.</Text>
             </View>
           )}
+          </View>
 
           {loading ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xxl }} />
@@ -208,7 +235,12 @@ export default function ImmatriculationScreen() {
                     {PAY_LABEL[d.statut_paiement] || d.statut_paiement}
                   </Text>
                 </View>
-                {d.statut_paiement !== 'paye' ? (
+                {String(d.statut).toLowerCase().startsWith('rejet') ? (
+                  <View style={styles.rejectionBox}>
+                    <Text style={styles.rejectionTitle}>Demande rejetée</Text>
+                    <Text style={styles.rejectionReason}>{d.motif_rejet || 'La demande a été refusée pour des raisons de vérification.'}</Text>
+                  </View>
+                ) : d.statut_paiement !== 'paye' ? (
                   <TouchableOpacity style={styles.payBtn} onPress={payer} accessibilityRole="button">
                     <Text style={styles.payBtnText}>💳  Payer {IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>
                   </TouchableOpacity>
@@ -253,9 +285,23 @@ export default function ImmatriculationScreen() {
         <Labeled label="Adresse à Bamako *"><TextInput style={[styles.input, styles.area]} value={adresse} onChangeText={setAdresse} placeholder="Quartier, rue, porte…" placeholderTextColor={colors.textFaint} multiline textAlignVertical="top" /></Labeled>
 
         <Text style={styles.section}>Documents à joindre</Text>
-        <Text style={styles.docHint}>Formats acceptés : PDF, PNG ou JPG · taille max 5 Mo.</Text>
+        <Text style={styles.docHint}>Formats acceptés : PNG ou JPG · taille max 5 Mo. La capture se fait directement depuis la caméra pour améliorer la qualité.</Text>
+        <View style={styles.captureGuide}>
+          <Text style={styles.captureGuideTitle}>Guide de capture</Text>
+          <View style={styles.captureGuideFrame}>
+            <Text style={styles.captureGuideText}>Placez le document à plat, au centre du cadre, avec les bords visibles.</Text>
+          </View>
+          <Text style={styles.captureGuideHint}>Évitez le flou, l’ombre forte et les photos trop petites.</Text>
+        </View>
+        {feedback ? (
+          <View style={[styles.feedbackBox, feedback.tone === 'warning' ? styles.feedbackWarning : styles.feedbackInfo]}>
+            <Text style={styles.feedbackTitle}>{feedback.title}</Text>
+            <Text style={styles.feedbackBody}>{feedback.body}</Text>
+          </View>
+        ) : null}
+        {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <DocField label="Pièce d'identité *" hint="Carte biométrique, passeport ou permis de conduire" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <DocField label="Pièce d'identité *" hint="Capturez la pièce en direct, bien à plat et nette" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <DocField label="Justificatif de propriété *" hint="Facture d'achat ou vignette de l'année en cours" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 
@@ -346,6 +392,15 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     back: { fontSize: 16, color: colors.primary, fontWeight: '600', width: 60 },
     title: { ...typography.h3, flex: 1, textAlign: 'center' },
     content: { padding: spacing.xl, paddingBottom: 40 },
+    cardSection: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.xl,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      ...shadows.sm,
+    },
     feeNote: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -386,6 +441,26 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     area: { minHeight: 70 },
     docHint: { ...typography.label, color: colors.textFaint, marginBottom: spacing.sm },
+    captureGuide: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+    },
+    captureGuideTitle: { fontSize: 13, fontWeight: '800', color: colors.text, marginBottom: spacing.sm },
+    captureGuideFrame: {
+      borderWidth: 1.5,
+      borderColor: colors.primary,
+      borderStyle: 'dashed',
+      borderRadius: radius.md,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.md,
+      marginBottom: spacing.sm,
+    },
+    captureGuideText: { fontSize: 13, lineHeight: 18, color: colors.textMuted },
+    captureGuideHint: { fontSize: 12, lineHeight: 16, color: colors.textFaint },
     docFieldHint: { ...typography.label, color: colors.textFaint, marginBottom: 6 },
     docPick: {
       borderWidth: 1.5,
@@ -419,6 +494,13 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     dmcDownloadText: { fontSize: 14, fontWeight: '700', color: colors.info },
     disclaimer: { ...typography.label, color: colors.textFaint, textAlign: 'center', marginTop: spacing.lg, lineHeight: 16 },
+    feedbackBox: { borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.md, borderWidth: 1 },
+    feedbackInfo: { backgroundColor: colors.infoLight, borderColor: colors.info },
+    feedbackWarning: { backgroundColor: colors.warningLight, borderColor: colors.warningDark },
+    feedbackTitle: { fontSize: 13, fontWeight: '800', color: colors.text, marginBottom: 4 },
+    feedbackBody: { fontSize: 12, lineHeight: 18, color: colors.textMuted },
+    analysisRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing.md },
+    analysisText: { fontSize: 13, color: colors.primary, fontWeight: '700' },
     newBtn: {
       borderWidth: 1.5,
       borderColor: colors.primary,
@@ -466,4 +548,14 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       alignItems: 'center',
     },
     payBtnText: { color: colors.white, fontSize: 14, fontWeight: '800' },
+    rejectionBox: {
+      marginTop: spacing.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.dangerLight,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      padding: spacing.md,
+    },
+    rejectionTitle: { fontSize: 14, fontWeight: '800', color: colors.dangerDark, marginBottom: 4 },
+    rejectionReason: { fontSize: 13, lineHeight: 18, color: colors.dangerDark },
   });

@@ -12,7 +12,7 @@
  * fourni par le `tabBar` et on émet les évènements standard (`tabPress`).
  */
 import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -102,7 +102,9 @@ function TabItem({
 export function BottomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const activeName = state.routes[state.index]?.name;
+  const isWide = width >= 768;
 
   return (
     <View
@@ -112,6 +114,10 @@ export function BottomTabBar({ state, descriptors, navigation }: BottomTabBarPro
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           paddingBottom: insets.bottom + 8,
+          paddingHorizontal: isWide ? 24 : 0,
+          maxWidth: isWide ? 980 : undefined,
+          alignSelf: isWide ? 'center' : 'stretch',
+          width: '100%',
         },
       ]}
     >
@@ -163,6 +169,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    maxWidth: 180,
   },
   // Conteneur de l'icône : accueille la pilule en fond + l'icône au-dessus.
   iconWrap: {

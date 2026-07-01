@@ -2,11 +2,12 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { OfficialHeader } from '../../components/OfficialHeader';
 import { StatusCard } from '../../components/StatusCard';
 import { TrackingStatus } from '../../components/TrackingBadge';
 import { fetchDenonciations, DenonciationRow } from '../../lib/reportService';
 import { useAuth } from '../../hooks/useAuth';
-import { spacing, useTheme, Palette, Typography } from '../../theme';
+import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
 
 type Filter = 'all' | 'active' | 'completed';
 
@@ -90,25 +91,31 @@ export default function SuiviScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.filterBar}>
-        {filters.map((f) => {
-          const active = filter === f.key;
-          return (
-            <TouchableOpacity
-              key={f.key}
-              style={[styles.filterBtn, active && styles.filterBtnActive]}
-              onPress={() => setFilter(f.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`Filtre ${f.label}`}
-            >
-              <Text style={[styles.filterText, active && styles.filterTextActive]}>{f.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <OfficialHeader title="Suivi" />
 
       <FlatList
+        ListHeaderComponent={
+          <View style={styles.cardSection}>
+            <Text style={styles.sectionTitle}>Filtrer les signalements</Text>
+            <View style={styles.filterBar}>
+              {filters.map((f) => {
+                const active = filter === f.key;
+                return (
+                  <TouchableOpacity
+                    key={f.key}
+                    style={[styles.filterBtn, active && styles.filterBtnActive]}
+                    onPress={() => setFilter(f.key)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`Filtre ${f.label}`}
+                  >
+                    <Text style={[styles.filterText, active && styles.filterTextActive]}>{f.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        }
         data={filteredReports}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
@@ -142,13 +149,28 @@ export default function SuiviScreen() {
 
 const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  cardSection: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    marginHorizontal: spacing.xl,
+    marginTop: spacing.xl,
+    marginBottom: spacing.lg,
+    ...shadows.sm,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: spacing.md,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   filterBar: {
     flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   filterBtn: {
