@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { Database, DenonciationStatus, GraviteLevel, DenonciationType } from './database.types';
 import { enqueue, flushQueue, clearQueue, QueuedDenonciation } from './offlineQueue';
 import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
+import { notifyLocal } from './notifications';
 
 export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type DenonciationRow = Database['public']['Tables']['denonciations']['Row'];
@@ -14,6 +15,18 @@ export type NotificationRow = Database['public']['Tables']['notifications']['Row
 
 const DEMO_REPORTS_KEY = '@denonciations';
 const DEMO_FLAG_KEY = 'is_demo_mode';
+const DEMO_NOTIFICATIONS_KEY = '@notifications';
+
+async function readLocalNotifications(userId?: string | null): Promise<NotificationRow[]> {
+  const raw = await AsyncStorage.getItem(DEMO_NOTIFICATIONS_KEY);
+  const list: NotificationRow[] = raw ? JSON.parse(raw) : [];
+  if (!userId) return list;
+  return list.filter((n) => n.user_id === userId);
+}
+
+async function writeLocalNotifications(list: NotificationRow[]): Promise<void> {
+  await AsyncStorage.setItem(DEMO_NOTIFICATIONS_KEY, JSON.stringify(list));
+}
 
 // -----------------------------------------------------------------------------
 // Mode démo
@@ -354,9 +367,74 @@ export async function fetchActualiteById(id: string): Promise<ActualiteRow | nul
 // -----------------------------------------------------------------------------
 // Notifications (boîte de réception du citoyen)
 // -----------------------------------------------------------------------------
-export async function fetchNotifications(userId?: string | null): Promise<NotificationRow[]> {
+export interface CreateNotificationInput {
+  userId?: string | null;
+  title: string;
+  body?: string | null;
+  data?: Record<string, unknown>;
+}
+
+export async function createNotification(input: CreateNotificationInput): Promise<NotificationRow | null> {
+  const userId = input.userId ?? null;
+  if (!userId) return null;
+
+  const row: NotificationRow = {
+    id: `notif-${Date.now()}`,
+    user_id: userId,
+    titre: input.title,
+    corps: input.body ?? null,
+    data: input.data ?? {},
+    lue: false,
+    created_at: new Date().toISOString(),
+  };
+
   const isDemo = await checkDemoMode();
   if (isDemo) {
+    const list = await readLocalNotifications();
+    list.unshift(row);
+    await writeLocalNotifications(list);
+    if (input.title === 'En attente de paiement') {
+      notifyLocal(input.title, input.body ?? 'Votre demande d’immatriculation est en attente de paiement.').catch(() => undefined);
+    }
+    return row;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('notifications')
+      .insert({
+        user_id: userId,
+        titre: input.title,
+        corps: input.body ?? null,
+        data: input.data ?? {},
+        lue: false,
+      })
+      .select('*')
+      .single();
+
+    if (!error && data) return data as NotificationRow;
+  } catch {
+    // fallback local si l’insertion Supabase échoue (RLS / config / réseau)
+  }
+
+  const list = await readLocalNotifications();
+  list.unshift(row);
+  await writeLocalNotifications(list);
+  if (input.title === 'En attente de paiement') {
+    notifyLocal(input.title, input.body ?? 'Votre demande d’immatriculation est en attente de paiement.').catch(() => undefined);
+  }
+  return row;
+}
+
+export async function fetchNotifications(userId?: string | null): Promise<NotificationRow[]> {
+  const isDemo = await checkDemoMode();
+  const local = await readLocalNotifications(userId);
+
+  if (isDemo) {
+    if (local.length > 0) {
+      return local;
+    }
+
     return [
       {
         id: 'mock-notif-1',
@@ -369,33 +447,72 @@ export async function fetchNotifications(userId?: string | null): Promise<Notifi
       },
     ];
   }
-  let query = supabase.from('notifications').select('*').order('created_at', { ascending: false });
-  if (userId) query = query.eq('user_id', userId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return data ?? [];
+
+  try {
+    let query = supabase.from('notifications').select('*').order('created_at', { ascending: false });
+    if (userId) query = query.eq('user_id', userId);
+    const { data, error } = await query;
+    if (!error && data) {
+      const merged = [...local, ...(data as NotificationRow[])];
+      const unique = merged.filter((n, index, arr) => arr.findIndex((x) => x.id === n.id) === index);
+      return unique.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    }
+  } catch {
+    // fallback local si la lecture Supabase échoue
+  }
+
+  return local;
 }
 
 export async function countUnreadNotifications(userId?: string | null): Promise<number> {
   const isDemo = await checkDemoMode();
-  if (isDemo) return 0;
-  let query = supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('lue', false);
-  if (userId) query = query.eq('user_id', userId);
-  const { count, error } = await query;
-  if (error) return 0;
-  return count ?? 0;
+  const local = await readLocalNotifications(userId);
+  if (isDemo) return local.filter((n) => !n.lue).length;
+
+  try {
+    let query = supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('lue', false);
+    if (userId) query = query.eq('user_id', userId);
+    const { count, error } = await query;
+    if (!error) return (count ?? 0) + local.filter((n) => !n.lue).length;
+  } catch {
+    // fallback local si la lecture Supabase échoue
+  }
+
+  return local.filter((n) => !n.lue).length;
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
+  const local = await readLocalNotifications();
+  const next = local.map((n) => (n.id === id ? { ...n, lue: true } : n));
+  if (next.length !== local.length || next.some((n) => n.id === id && n.lue)) {
+    await writeLocalNotifications(next);
+  }
+
   if (await checkDemoMode()) return;
-  await supabase.from('notifications').update({ lue: true }).eq('id', id);
+
+  try {
+    await supabase.from('notifications').update({ lue: true }).eq('id', id);
+  } catch {
+    // silencieux
+  }
 }
 
 export async function markAllNotificationsRead(userId?: string | null): Promise<void> {
+  const local = await readLocalNotifications(userId);
+  const next = local.map((n) => ({ ...n, lue: true }));
+  const existing = await readLocalNotifications();
+  const merged = existing.map((n) => (userId ? (n.user_id === userId ? { ...n, lue: true } : n) : { ...n, lue: true }));
+  await writeLocalNotifications(merged);
+
   if (await checkDemoMode()) return;
-  let query = supabase.from('notifications').update({ lue: true }).eq('lue', false);
-  if (userId) query = query.eq('user_id', userId);
-  await query;
+
+  try {
+    let query = supabase.from('notifications').update({ lue: true }).eq('lue', false);
+    if (userId) query = query.eq('user_id', userId);
+    await query;
+  } catch {
+    // silencieux
+  }
 }
 
 // -----------------------------------------------------------------------------

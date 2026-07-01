@@ -22,6 +22,13 @@ const DOC_LABEL: Record<string, string> = {
 };
 
 type Flag = { code: string; label: string; severity: string };
+type InferenceResult = {
+  ocr?: Record<string, unknown>;
+  checks?: Array<Flag & { score_delta?: number }>;
+  global_trust_score?: number;
+  recommendation?: string;
+  consistency?: { is_consistent?: boolean; similarity_score?: number };
+};
 
 // Moteur de risque. Phase 1 (ici, sans ML) : empreintes/réutilisation, téléphone
 // partagé, complétude. Phase 1b : si INFERENCE_URL est configuré, on appelle le
@@ -38,6 +45,10 @@ Deno.serve(async (req) => {
   const hashes: Record<string, string | null> = { identite: null, residence: null, propriete: null, dmc: null };
   const flags: Flag[] = [];
   let score = 0;
+  let aiRecommendation: string | null = null;
+  let extractedData: unknown = null;
+  let aiFlags: string[] = [];
+  let duplicateHashFound = false;
 
   // --- Phase 1 : empreintes + complétude ---
   for (const [kind, col] of DOCS) {
@@ -50,7 +61,28 @@ Deno.serve(async (req) => {
     const { data: file } = await admin.storage.from(BUCKET).download(path);
     if (file) hashes[kind] = await sha256Hex(await file.arrayBuffer());
   }
-  const myHashes = new Set(Object.values(hashes).filter((h): h is string => !!h));
+  const presentHashes = Object.values(hashes).filter((h): h is string => !!h);
+  const myHashes = new Set(presentHashes);
+
+  if (presentHashes.length > 1 && myHashes.size < presentHashes.length) {
+    flags.push({ code: 'documents_identiques', label: 'Documents identiques détectés', severity: 'élevé' });
+    const finalStatus = 'rejetée';
+    await admin.from('demandes_immatriculation').update({
+      statut: finalStatus,
+      statut_paiement: 'echoue',
+      motif_rejet: 'Tentative de fraude : documents identiques détectés pour plusieurs catégories',
+      risk_score: 100,
+      risk_level: 'élevé',
+      risk_flags: flags,
+      ai_recommendation: 'REJECT',
+      ai_flags: flags.map((f) => f.code),
+      doc_hashes: hashes,
+      extracted_data: null,
+      analyzed_at: new Date().toISOString(),
+    }).eq('id', demande_id);
+
+    return json({ ok: true, risk_score: 100, risk_level: 'élevé', flags });
+  }
 
   const { data: others } = await admin
     .from('demandes_immatriculation').select('id,user_id,telephone,doc_hashes').neq('id', demande_id);
@@ -61,7 +93,11 @@ Deno.serve(async (req) => {
     if (o.user_id !== d.user_id && [...myHashes].some((h) => otherSet.has(h))) reused = true;
     if (o.user_id !== d.user_id && o.telephone && o.telephone === d.telephone) phoneShared = true;
   }
-  if (reused) { flags.push({ code: 'document_reutilise', label: 'Document déjà utilisé par un autre compte', severity: 'élevé' }); score += 60; }
+  if (reused) {
+    flags.push({ code: 'document_reutilise', label: 'Document déjà utilisé par un autre compte', severity: 'élevé' });
+    score += 60;
+    duplicateHashFound = true;
+  }
   if (phoneShared) { flags.push({ code: 'telephone_partage', label: 'Numéro de téléphone partagé avec un autre compte', severity: 'moyen' }); score += 25; }
 
   // --- Phase 1b : micro-service d'inférence (optionnel) ---
@@ -86,11 +122,16 @@ Deno.serve(async (req) => {
         }),
       });
       if (res.ok) {
-        const out = await res.json() as { ocr?: unknown; checks?: Array<Flag & { score_delta?: number }> };
+        const out = await res.json() as InferenceResult;
         extracted = out.ocr ?? null;
+        aiRecommendation = out.recommendation ?? null;
+        aiFlags = (out.ocr ? Object.keys(out.ocr).filter((key) => key !== 'texte') : []);
         for (const c of out.checks ?? []) {
           flags.push({ code: c.code, label: c.label, severity: c.severity });
           score += Number(c.score_delta) || 0;
+        }
+        if (typeof out.global_trust_score === 'number') {
+          score = Math.max(0, Math.min(100, Math.round(out.global_trust_score)));
         }
       }
     } catch (_e) { /* dégradation : on conserve les contrôles Phase 1 */ }
@@ -98,10 +139,41 @@ Deno.serve(async (req) => {
 
   score = Math.max(0, Math.min(100, score));
   const level = score >= 60 ? 'élevé' : score >= 25 ? 'moyen' : 'faible';
+  const rejectReasons: string[] = [];
+  if (score < 50) rejectReasons.push('Score de confiance insuffisant');
+  if ((extracted as any)?.['identite']?.is_valid_nina === false) rejectReasons.push('NINA invalide');
+  const consistencyFlag = flags.find((f) => f.code === 'nom_absent_piece');
+  if (consistencyFlag) rejectReasons.push('Noms non concordants');
+
+  const finalRecommendation = aiRecommendation ?? (score >= 60 ? 'REVIEW' : 'APPROVE');
+  let finalStatus = 'en attente';
+  if (duplicateHashFound || rejectReasons.length > 0 || finalRecommendation === 'REJECT') {
+    finalStatus = 'REJETÉ';
+  }
+
+  const { data: existingHashes } = await admin.from('document_hashes').select('id,user_id,image_hash').eq('image_hash', Object.values(hashes).find((h): h is string => !!h) ?? '');
+  if (Object.values(hashes).some((h): h is string => !!h)) {
+    const hash = Object.values(hashes).find((h): h is string => !!h)!;
+    const existing = existingHashes?.find((row: { user_id?: string }) => row.user_id !== d.user_id);
+    if (existing) {
+      duplicateHashFound = true;
+    } else {
+      await admin.from('document_hashes').insert({ user_id: d.user_id, image_hash: hash, document_type: 'identite' });
+    }
+  }
 
   await admin.from('demandes_immatriculation').update({
-    risk_score: score, risk_level: level, risk_flags: flags,
-    doc_hashes: hashes, extracted_data: extracted, analyzed_at: new Date().toISOString(),
+    statut: finalStatus,
+    statut_paiement: finalStatus === 'REJETÉ' ? 'echoue' : 'en_attente',
+    motif_rejet: rejectReasons.length > 0 ? rejectReasons.join(' ; ') : null,
+    risk_score: score,
+    risk_level: level,
+    risk_flags: flags,
+    ai_recommendation: finalRecommendation,
+    ai_flags: flags.map((f) => f.code),
+    doc_hashes: hashes,
+    extracted_data: extracted,
+    analyzed_at: new Date().toISOString(),
   }).eq('id', demande_id);
 
   return json({ ok: true, risk_score: score, risk_level: level, flags });

@@ -264,6 +264,9 @@ create policy "categories_read" on public.categories
 drop policy if exists "notifications_select_own" on public.notifications;
 create policy "notifications_select_own" on public.notifications
   for select using (auth.uid() = user_id);
+drop policy if exists "notifications_insert_own" on public.notifications;
+create policy "notifications_insert_own" on public.notifications
+  for insert with check (auth.uid() = user_id);
 drop policy if exists "notifications_update_own" on public.notifications;
 create policy "notifications_update_own" on public.notifications
   for update using (auth.uid() = user_id);
@@ -657,8 +660,11 @@ create trigger trg_notify_immat_status after update on public.demandes_immatricu
 alter table public.demandes_immatriculation add column if not exists risk_score int;
 alter table public.demandes_immatriculation add column if not exists risk_level text;
 alter table public.demandes_immatriculation add column if not exists risk_flags jsonb not null default '[]'::jsonb;
+alter table public.demandes_immatriculation add column if not exists ai_recommendation text;
+alter table public.demandes_immatriculation add column if not exists ai_flags text[] default array[]::text[];
 alter table public.demandes_immatriculation add column if not exists doc_hashes jsonb;
 alter table public.demandes_immatriculation add column if not exists extracted_data jsonb;  -- OCR/champs (Phase 1b)
+alter table public.demandes_immatriculation add column if not exists motif_rejet text;
 alter table public.demandes_immatriculation add column if not exists analyzed_at timestamptz;
 create index if not exists demandes_immat_dochashes_idx on public.demandes_immatriculation using gin (doc_hashes);
 
@@ -680,6 +686,37 @@ revoke execute on function public.trigger_immat_analysis() from public, anon, au
 drop trigger if exists trg_immat_analysis on public.demandes_immatriculation;
 create trigger trg_immat_analysis after insert or update on public.demandes_immatriculation
   for each row execute function public.trigger_immat_analysis();
+
+-- Table dédiée aux empreintes de documents pour l'anti-spam et la déduplication.
+create table if not exists public.document_hashes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  image_hash text not null,
+  document_type text not null check (document_type in ('identite', 'facture')),
+  created_at timestamptz not null default now(),
+  constraint document_hashes_image_hash_unique unique (image_hash)
+);
+
+create index if not exists document_hashes_user_id_idx on public.document_hashes(user_id);
+create index if not exists document_hashes_document_type_idx on public.document_hashes(document_type);
+
+alter table public.document_hashes enable row level security;
+
+drop policy if exists "document_hashes_select_own_or_admin" on public.document_hashes;
+create policy "document_hashes_select_own_or_admin" on public.document_hashes
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin'
+    )
+  );
+
+drop policy if exists "document_hashes_insert_own" on public.document_hashes;
+create policy "document_hashes_insert_own" on public.document_hashes
+  for insert to authenticated
+  with check (user_id = auth.uid());
 
 -- Une seule demande d'immatriculation par personne (compte).
 -- Exception temporaire : le compte de test (à retirer en production).

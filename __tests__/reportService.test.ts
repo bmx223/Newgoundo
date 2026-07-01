@@ -12,6 +12,7 @@ import {
   deleteAccount,
   fetchNotifications,
   countUnreadNotifications,
+  createNotification,
   NewDenonciation,
 } from '../lib/reportService';
 import { enqueue, queueLength } from '../lib/offlineQueue';
@@ -213,6 +214,19 @@ describe('notifications (mode démo)', () => {
     expect(list.length).toBeGreaterThanOrEqual(1);
     expect(list[0]).toHaveProperty('titre');
     expect(await countUnreadNotifications('u')).toBe(0);
+  });
+
+  it('persiste une notification personnalisée pour un utilisateur', async () => {
+    await createNotification({
+      userId: 'user-1',
+      title: 'En attente de paiement',
+      body: 'Votre demande d’immatriculation est bien reçue. Poursuivez le paiement pour finaliser votre dossier.',
+      data: { type: 'immatriculation' },
+    });
+
+    const list = await fetchNotifications('user-1');
+    expect(list.some((n) => n.titre === 'En attente de paiement')).toBe(true);
+    expect(await countUnreadNotifications('user-1')).toBe(1);
   });
 });
 

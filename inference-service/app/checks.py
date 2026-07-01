@@ -17,6 +17,9 @@ détecteurs de falsification profonds, face-match + liveness, anti-réphoto (moi
 from __future__ import annotations
 
 import io
+import hashlib
+import re
+from datetime import date, datetime
 from typing import Any
 
 import cv2
@@ -24,6 +27,7 @@ import numpy as np
 import pytesseract
 from PIL import Image, ImageChops
 from rapidfuzz import fuzz
+from thefuzz import fuzz as tfuzz
 
 BLUR_THRESHOLD = 100.0   # variance du Laplacien en dessous de laquelle l'image est jugée floue
 ELA_THRESHOLD = 60       # différence max ELA au-delà de laquelle on signale une retouche possible
@@ -55,9 +59,9 @@ def analyze_document(kind: str, content: bytes) -> dict[str, Any]:
         except Exception:
             return {"text": "", "blur_score": None, "ela_score": None, "is_pdf": False}
 
-    # OCR (français)
+    # OCR (français) — priorité à EasyOCR si disponible, sinon Tesseract.
     try:
-        text = pytesseract.image_to_string(pil, lang="fra")
+        text = _ocr_text(pil)
     except Exception:
         text = ""
 
@@ -70,7 +74,29 @@ def analyze_document(kind: str, content: bytes) -> dict[str, Any]:
         blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
         ela_score = _ela_score(pil)
 
-    return {"text": text, "blur_score": blur_score, "ela_score": ela_score, "is_pdf": is_pdf}
+    return {
+        "text": text,
+        "blur_score": blur_score,
+        "ela_score": ela_score,
+        "perceptual_hash": _perceptual_hash(pil) if pil is not None else None,
+        "is_pdf": is_pdf,
+    }
+
+
+def _ocr_text(pil: Image.Image) -> str:
+    """Extrait le texte d'une image avec EasyOCR si disponible, sinon Tesseract."""
+    try:
+        import easyocr
+
+        reader = getattr(_ocr_text, "_reader", None)
+        if reader is None:
+            reader = easyocr.Reader(["fr"], gpu=False)
+            _ocr_text._reader = reader
+        results = reader.readtext(np.array(pil))
+        pieces = [res[1] for res in results if isinstance(res, (list, tuple)) and len(res) >= 2]
+        return "\n".join(pieces).strip()
+    except Exception:
+        return pytesseract.image_to_string(pil, lang="fra")
 
 
 def _ela_score(pil: Image.Image) -> int:
@@ -82,6 +108,95 @@ def _ela_score(pil: Image.Image) -> int:
     diff = ImageChops.difference(pil, recompressed)
     extrema = diff.getextrema()  # ((min,max), (min,max), (min,max)) pour R,G,B
     return max(e[1] for e in extrema)
+
+
+def _perceptual_hash(pil: Image.Image) -> str:
+    """Calcule un hash perceptuel simple sur une image réduite en niveaux de gris."""
+    thumb = pil.convert('L').resize((8, 8), Image.Resampling.LANCZOS)
+    pixels = np.array(thumb, dtype=np.uint8)
+    avg = float(pixels.mean())
+    bits = ''.join('1' if px >= avg else '0' for px in pixels.flatten())
+    return hashlib.sha256(bits.encode('ascii')).hexdigest()
+
+
+def validate_nina_card(extracted_text: str) -> dict[str, Any]:
+    """Valide un document de type carte NINA malienne à partir du texte OCR."""
+    normalized = re.sub(r"\s+", " ", (extracted_text or "")).strip().upper()
+    has_republique = "REPUBLIQUE DU MALI" in normalized
+    has_nina = "NINA" in normalized or "NUMERO D'IDENTIFICATION NATIONAL" in normalized
+    is_valid_type = has_republique and has_nina
+
+    nom = None
+    prenom = None
+    expiry = None
+
+    for raw_line in (extracted_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if not nom:
+            for pattern in [r"NOM\s*[:\-]?\s*(.+)", r"NOMS?\s*[:\-]?\s*(.+)"]:
+                m = re.search(pattern, line, flags=re.IGNORECASE)
+                if m:
+                    nom = m.group(1).strip(" :.-")
+                    break
+        if not prenom:
+            for pattern in [r"PRENOMS?\s*[:\-]?\s*(.+)", r"PRENOM\s*[:\-]?\s*(.+)"]:
+                m = re.search(pattern, line, flags=re.IGNORECASE)
+                if m:
+                    prenom = m.group(1).strip(" :.-")
+                    break
+        if not expiry:
+            label_match = re.search(r"DATE\s+D'?EXPIRATION|EXPIRATION|VALIDITE", line, flags=re.IGNORECASE)
+            if label_match:
+                date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", line)
+                if date_match:
+                    expiry = _parse_date(date_match.group(1))
+                else:
+                    next_line = next((l.strip() for l in (extracted_text or "").splitlines() if l.strip()), "")
+                    if next_line:
+                        date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", next_line)
+                        if date_match:
+                            expiry = _parse_date(date_match.group(1))
+
+    expiry_text = expiry.isoformat() if isinstance(expiry, date) else None
+    is_expired = bool(expiry and isinstance(expiry, date) and expiry < date.today())
+
+    return {
+        "is_valid_type": is_valid_type,
+        "is_expired": is_expired,
+        "extracted_data": {
+            "nom": nom,
+            "prenom": prenom,
+            "expiry": expiry_text,
+        },
+    }
+
+
+def _parse_date(value: str) -> date | None:
+    cleaned = value.strip().replace(" ", "")
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y", "%d-%m-%y"):
+        try:
+            return datetime.strptime(cleaned, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def verify_document_consistency(nina_data: dict[str, Any], invoice_name: str | None) -> dict[str, Any]:
+    """Compare le nom extrait de la carte NINA avec un nom fourni (facture ou saisie)."""
+    if not invoice_name:
+        return {"is_consistent": False, "similarity_score": 0}
+
+    nina_full = " ".join(part for part in [nina_data.get("prenom"), nina_data.get("nom")] if part).strip()
+    if not nina_full:
+        return {"is_consistent": False, "similarity_score": 0}
+
+    similarity = tfuzz.token_sort_ratio(nina_full, invoice_name)
+    return {
+        "is_consistent": similarity >= 80,
+        "similarity_score": similarity,
+    }
 
 
 def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:

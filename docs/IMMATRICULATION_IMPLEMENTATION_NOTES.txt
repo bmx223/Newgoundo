@@ -1,0 +1,67 @@
+GOUNDO - Notes d'implémentation immatriculation
+============================================
+
+Date : 2026-07-01
+
+Résumé
+------
+Ce document rassemble les changements implémentés autour du flux d'immatriculation, de la gestion des documents, de l'analyse automatique et des notifications.
+
+Fonctionnalités implémentées
+----------------------------
+1. Traitement des documents d'immatriculation
+- Validation locale des documents soumis : type, taille et qualité minimale.
+- Upload des documents vers le bucket Supabase privé "immatriculation".
+- Création de la demande d'immatriculation avec un statut initial "en attente".
+- Déclenchement d'une analyse automatique après soumission.
+
+2. Analyse automatique des documents
+- Appel à la fonction Edge Supabase "analyze-immatriculation".
+- Calcul d'un score de risque, d'un niveau de risque et de flags.
+- Détection de motifs potentiels comme :
+  - document déjà utilisé par un autre compte,
+  - numéro de téléphone partagé,
+  - risque élevé global.
+
+3. Décision de statut
+- Si le score de risque est supérieur ou égal à 60, ou si un flag de sévérité élevée est détecté :
+  - la demande passe en statut "rejetée"
+  - le statut de paiement passe à "echoue"
+- Sinon :
+  - la demande reste "en attente"
+  - le paiement reste "en_attente"
+
+4. Notifications citoyen
+- Création d'une notification in-app après traitement de la demande.
+- Notification selon le résultat :
+  - vérification requise,
+  - en attente de paiement,
+  - ou rejetée selon la décision d'analyse.
+
+5. Persistance et affichage des notifications
+- Stockage local de secours pour éviter la perte des notifications si l'insertion Supabase échoue.
+- Rafraîchissement de l'écran de notifications à chaque focus.
+- Routage des notifications d'immatriculation vers l'écran d'immatriculation.
+
+Fichiers principaux modifiés
+----------------------------
+- lib/immatriculationService.ts
+- lib/reportService.ts
+- app/notifications.tsx
+- supabase/schema.sql
+- supabase/functions/analyze-immatriculation/index.ts
+- __tests__/immatriculationService.test.ts
+
+Vérifications effectuées
+-----------------------
+- Vérification TypeScript : npm run typecheck
+- Tests associés : npm test -- --runInBand __tests__/immatriculationService.test.ts __tests__/reportService.test.ts
+
+Résultat observé
+----------------
+- Le flux compile correctement.
+- Les tests liés au service d'immatriculation et aux notifications passent.
+
+Note importante
+---------------
+Une demande peut être rejetée si l'analyse détecte un document déjà utilisé par un autre compte ou un autre signal de risque élevé.

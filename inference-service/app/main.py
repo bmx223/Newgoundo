@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from .checks import analyze_document, cross_checks
+from .checks import analyze_document, cross_checks, validate_nina_card, verify_document_consistency
 
 app = FastAPI(title="GOUNDO Inference", version="1.0")
 INFERENCE_SECRET = os.environ.get("INFERENCE_SECRET")
@@ -54,6 +54,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
 
     per_doc: dict[str, dict] = {}
     ocr: dict[str, dict] = {}
+    nina_data: dict[str, object] | None = None
 
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         for doc in payload.documents:
@@ -65,10 +66,46 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
                 continue
             res = analyze_document(doc.kind, content)
             per_doc[doc.kind] = res
+            nina_validation = validate_nina_card(res.get("text") or "") if doc.kind == "identite" else {
+                "is_valid_type": None,
+                "is_expired": None,
+                "extracted_data": {"nom": None, "prenom": None, "expiry": None},
+            }
+            if doc.kind == "identite":
+                nina_data = nina_validation.get("extracted_data", {})
             ocr[doc.kind] = {
                 "texte": (res.get("text") or "")[:600],
-                "nettete": res.get("blur_score"),
+                "blur_score": res.get("blur_score"),
+                "phash": res.get("perceptual_hash"),
+                "is_valid_nina": nina_validation.get("is_valid_type"),
+                "extracted_data": nina_validation.get("extracted_data", {}),
+                "is_expired": nina_validation.get("is_expired"),
             }
 
     checks = cross_checks(per_doc, payload.applicant.model_dump())
-    return {"ocr": ocr, "checks": checks}
+    invoice_name = payload.applicant.prenom or payload.applicant.nom or None
+    consistency = verify_document_consistency(nina_data or {}, invoice_name)
+
+    blur_score = None
+    if ocr.get("identite"):
+        blur_score = ocr["identite"].get("blur_score")
+
+    quality_points = 20 if blur_score is not None and blur_score > 100 else 0
+    authenticity_points = 40 if ocr.get("identite", {}).get("is_valid_nina") and not ocr.get("identite", {}).get("is_expired") else 0
+    consistency_points = 40 if consistency.get("is_consistent") else 0
+    global_trust_score = quality_points + authenticity_points + consistency_points
+
+    if global_trust_score > 85:
+        recommendation = "APPROVE"
+    elif 50 <= global_trust_score <= 85:
+        recommendation = "REVIEW"
+    else:
+        recommendation = "REJECT"
+
+    return {
+        "ocr": ocr,
+        "checks": checks,
+        "global_trust_score": global_trust_score,
+        "recommendation": recommendation,
+        "consistency": consistency,
+    }

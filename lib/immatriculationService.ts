@@ -8,7 +8,7 @@
 import { Image } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { checkDemoMode } from './reportService';
+import { checkDemoMode, createNotification } from './reportService';
 
 /** Coût légal de l'immatriculation, en FCFA. */
 export const IMMAT_FEE_FCFA = 12000;
@@ -98,11 +98,61 @@ export interface DemandeImmat {
   statut: string;
   statut_paiement: string;
   tracking: string | null;
+  motif_rejet?: string | null;
+  risk_score: number | null;
+  risk_level: string | null;
+  risk_flags: unknown;
+  doc_hashes: unknown;
+  extracted_data: unknown;
+  analyzed_at: string | null;
   created_at: string;
+}
+
+export interface ImmatAnalysisResult {
+  riskScore: number;
+  riskLevel: string;
+  flags: Array<{ code: string; label: string; severity: string }>;
+}
+
+export interface ImmatDecision {
+  statut: 'en attente' | 'rejetée';
+  statut_paiement: 'en_attente' | 'echoue';
+  requiresReview: boolean;
+  message: string;
+}
+
+export interface ImmatSubmissionFeedback {
+  title: string;
+  body: string;
+  tone: 'info' | 'warning';
+}
+
+export function getImmatSubmissionFeedback(options?: {
+  decision?: ImmatDecision | null;
+  isAnalyzing?: boolean;
+}): ImmatSubmissionFeedback | null {
+  if (options?.isAnalyzing) {
+    return {
+      title: 'Analyse IA en cours',
+      body: 'Nous vérifions la qualité du document et l’authenticité de la pièce jointe. Cela prend quelques secondes.',
+      tone: 'info',
+    };
+  }
+
+  if (options?.decision?.requiresReview) {
+    return {
+      title: 'Vérification complémentaire',
+      body: options.decision.message || 'Votre demande a été marquée pour vérification complémentaire.',
+      tone: 'warning',
+    };
+  }
+
+  return null;
 }
 
 const DEMO_KEY = '@demandes_immatriculation';
 const BUCKET = 'immatriculation';
+const REVIEW_THRESHOLD = 60;
 
 async function readFileBytes(uri: string): Promise<Uint8Array> {
   const { File } = require('expo-file-system') as typeof import('expo-file-system');
@@ -131,9 +181,44 @@ async function uploadDoc(doc: PickedDoc, userId: string, demandeId: string, kind
   }
 }
 
+export function deriveImmatDecision(result: ImmatAnalysisResult): ImmatDecision {
+  if (result.riskScore >= REVIEW_THRESHOLD || result.flags.some((flag) => flag.severity === 'élevé')) {
+    return {
+      statut: 'rejetée',
+      statut_paiement: 'echoue',
+      requiresReview: true,
+      message: 'Votre demande a été marquée pour vérification complémentaire. Veuillez patienter.',
+    };
+  }
+
+  return {
+    statut: 'en attente',
+    statut_paiement: 'en_attente',
+    requiresReview: false,
+    message: 'Votre demande est en attente de paiement pour poursuivre le traitement.',
+  };
+}
+
+async function triggerImmatAnalysis(demandeId: string): Promise<ImmatAnalysisResult | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke('analyze-immatriculation', {
+      method: 'POST',
+      body: { demande_id: demandeId },
+    });
+    if (error || !data) return null;
+    return {
+      riskScore: Number(data?.risk_score ?? 0),
+      riskLevel: String(data?.risk_level ?? 'faible'),
+      flags: Array.isArray(data?.flags) ? data.flags : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function submitDemandeImmatriculation(
   input: DemandeImmatInput
-): Promise<{ tracking: string; demande: DemandeImmat }> {
+): Promise<{ tracking: string; demande: DemandeImmat; decision: ImmatDecision }> {
   const isDemo = await checkDemoMode();
   const tracking = `IMM-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
 
@@ -154,12 +239,25 @@ export async function submitDemandeImmatriculation(
       statut: 'en attente',
       statut_paiement: 'en_attente',
       tracking,
+      motif_rejet: null,
+      risk_score: null,
+      risk_level: null,
+      risk_flags: [],
+      doc_hashes: null,
+      extracted_data: null,
+      analyzed_at: null,
       created_at: new Date().toISOString(),
     };
     const raw = await AsyncStorage.getItem(DEMO_KEY);
     const list: DemandeImmat[] = raw ? JSON.parse(raw) : [];
     await AsyncStorage.setItem(DEMO_KEY, JSON.stringify([demande, ...list]));
-    return { tracking, demande };
+    await createNotification({
+      userId: input.userId,
+      title: 'En attente de paiement',
+      body: 'Votre demande d’immatriculation a bien été reçue. Poursuivez le paiement pour continuer le traitement.',
+      data: { type: 'immatriculation', tracking, demande_id: demande.id },
+    }).catch(() => undefined);
+    return { tracking, demande, decision: deriveImmatDecision({ riskScore: 0, riskLevel: 'faible', flags: [] }) };
   }
 
   // Réel : insertion → upload des documents → mise à jour des chemins.
@@ -173,6 +271,8 @@ export async function submitDemandeImmatriculation(
       telephone: input.telephone,
       adresse: input.adresse,
       montant: IMMAT_FEE_FCFA,
+      statut: 'en attente',
+      statut_paiement: 'en_attente',
       tracking,
     })
     .select('*')
@@ -212,7 +312,37 @@ export async function submitDemandeImmatriculation(
     if (upd) row = upd as DemandeImmat;
   }
 
-  return { tracking, demande: row };
+  const analysis = await triggerImmatAnalysis(row.id);
+  const decision = analysis ? deriveImmatDecision(analysis) : deriveImmatDecision({ riskScore: 0, riskLevel: 'faible', flags: [] });
+
+  const { data: finalRow, error: finalError } = await supabase
+    .from('demandes_immatriculation')
+    .update({
+      statut: decision.statut,
+      statut_paiement: decision.statut_paiement,
+      risk_score: analysis ? analysis.riskScore : null,
+      risk_level: analysis ? analysis.riskLevel : null,
+      risk_flags: analysis ? analysis.flags : [],
+    } as any)
+    .eq('id', row.id)
+    .select('*')
+    .single();
+
+  if (!finalError && finalRow) row = finalRow as DemandeImmat;
+
+  const notificationTitle = decision.requiresReview ? 'Vérification requise' : 'En attente de paiement';
+  const notificationBody = decision.requiresReview
+    ? 'Votre demande d’immatriculation nécessite une vérification complémentaire.'
+    : 'Votre demande d’immatriculation a bien été reçue. Poursuivez le paiement pour continuer le traitement.';
+
+  await createNotification({
+    userId: input.userId,
+    title: notificationTitle,
+    body: notificationBody,
+    data: { type: 'immatriculation', tracking, demande_id: row.id },
+  }).catch(() => undefined);
+
+  return { tracking, demande: row, decision };
 }
 
 export async function fetchDemandesImmatriculation(userId?: string | null): Promise<DemandeImmat[]> {
