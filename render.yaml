@@ -1,0 +1,13 @@
+# Blueprint Render pour déployer inference-service (GOUNDO) en un clic.
+# Render → New + → Blueprint → sélectionner ce dépôt → Render lit ce fichier.
+services:
+  - type: web
+    name: goundo-inference
+    runtime: docker
+    plan: free
+    rootDir: inference-service
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: INFERENCE_SECRET
+        sync: false

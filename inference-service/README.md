@@ -31,10 +31,45 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
-## Déployer
-N'importe quel hébergeur de conteneurs (VPS + Docker, Cloud Run, Render, Fly.io,
-ou un serveur **on-premise de l'administration** pour la souveraineté des données).
-Exposer en **HTTPS** et définir `INFERENCE_SECRET`.
+## Déployer — méthode facile et GRATUITE (Render)
+1. Le code doit être sur **GitHub** (dépôt du projet, branche à jour).
+2. Sur [render.com](https://render.com) : **New + → Blueprint** → connecter le
+   dépôt GitHub `goundo` → Render détecte automatiquement `render.yaml`
+   (à la racine du dépôt) qui pointe vers `inference-service/Dockerfile`.
+3. Render demande la valeur de `INFERENCE_SECRET` : choisissez une chaîne
+   aléatoire forte (ex. générée par un gestionnaire de mots de passe) et
+   **notez-la** — vous la réutiliserez à l'étape suivante.
+4. **Create** → build (~5 min) → Render donne une URL du type
+   `https://goundo-inference.onrender.com`.
+5. Vérifier : ouvrir `https://goundo-inference.onrender.com/health` dans un
+   navigateur → doit afficher `{"ok":true}`.
+
+> ⚠️ **Limite du tier gratuit Render** : le service **s'endort après ~15 min
+> d'inactivité** et met 30-60 s à se réveiller au prochain appel. Ce n'est PAS
+> un problème de sécurité (le fail-safe de GOUNDO bloque le paiement tant que
+> l'analyse n'a pas abouti — voir plus haut), juste un léger délai occasionnel.
+> Pour un service qui reste toujours actif (usage réel), passer au plan payant
+> Render (~7 $/mois) ou migrer vers un VPS (voir ci-dessous) — le déploiement
+> est identique, seul l'hébergement change.
+
+> ℹ️ Par défaut, `easyocr` est **désactivé** dans `requirements.txt` (trop
+> gourmand en RAM pour un hébergement gratuit) ; le service utilise Tesseract,
+> plus léger. Si vous passez à un VPS avec ≥ 2 Go de RAM, décommentez la ligne
+> `easyocr` dans `requirements.txt` pour une meilleure précision OCR.
+
+## Déployer — VPS (plus fiable pour la production)
+N'importe quel VPS avec Docker (Hetzner, DigitalOcean, Contabo…) fonctionne :
+```bash
+git clone <votre-dépôt> && cd goundo/inference-service
+docker build -t goundo-inference .
+docker run -d -p 80:8080 --restart unless-stopped \
+  -e INFERENCE_SECRET="votre-secret" goundo-inference
+```
+Ajoutez un reverse proxy HTTPS (Caddy est le plus simple : un `Caddyfile` de
+2 lignes suffit pour un certificat automatique) ou un tunnel comme
+[ngrok](https://ngrok.com) pour tester rapidement sans certificat.
+Un serveur **on-premise de l'administration** convient aussi, pour la
+souveraineté des données.
 
 ## Activer dans GOUNDO (aucun code à changer)
 Dans Supabase → Edge Functions → `analyze-immatriculation` → **Secrets** :

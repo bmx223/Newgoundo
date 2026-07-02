@@ -8,5 +8,11 @@ Pillow==11.0.0
 pytesseract==0.3.13
 pdf2image==1.17.0
 rapidfuzz==3.10.1
-easyocr==1.7.2
 thefuzz==0.22.1
+
+# easyocr==1.7.2
+# Désactivé par défaut : charge des modèles PyTorch qui dépassent la RAM d'un
+# hébergement gratuit (512 Mo type Render free). Le service bascule automatiquement
+# sur Tesseract si easyocr est absent (voir checks.py, _ocr_text). Décommentez
+# cette ligne UNIQUEMENT si vous déployez sur un VPS avec au moins 2 Go de RAM
+# (meilleure précision OCR, notamment sur écriture manuscrite).
