@@ -633,9 +633,14 @@ create policy "demandes_immat_update_service" on public.demandes_immatriculation
   using (exists (select 1 from public.profiles p where p.id = auth.uid()
     and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation'))))
   with check (true);
+-- Suppression : le demandeur (les siennes) OU le service immatriculation / admin.
 drop policy if exists "demandes_immat_delete_own" on public.demandes_immatriculation;
 create policy "demandes_immat_delete_own" on public.demandes_immatriculation
-  for delete to authenticated using (user_id = auth.uid());
+  for delete to authenticated using (
+    user_id = auth.uid()
+    or exists (select 1 from public.profiles p where p.id = auth.uid()
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation')))
+  );
 
 -- Notifie le citoyen quand le statut de sa demande change (-> push unifié).
 create or replace function public.notify_immat_status_change()
@@ -811,7 +816,13 @@ create policy "immat_read_service" on storage.objects
     select 1 from public.profiles p where p.id = auth.uid()
       and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation'))
   ));
+-- Suppression des documents : le propriétaire OU le service immatriculation / admin
+-- (pour supprimer proprement une demande sans laisser de fichiers orphelins).
 drop policy if exists "immat_delete_own" on storage.objects;
 create policy "immat_delete_own" on storage.objects
   for delete to authenticated
-  using (bucket_id = 'immatriculation' and (left(name, 36))::uuid = auth.uid());
+  using (bucket_id = 'immatriculation' and (
+    (left(name, 36))::uuid = auth.uid()
+    or exists (select 1 from public.profiles p where p.id = auth.uid()
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation')))
+  ));
