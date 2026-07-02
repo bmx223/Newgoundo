@@ -474,7 +474,8 @@ async function selectImm(id){
   $("immDetail").innerHTML = `<div class="empty">Chargement…</div>`;
 
   const docs = [
-    await immDocLink(d.piece_identite_url, "Pièce d'identité"),
+    await immDocLink(d.piece_identite_url, "Pièce d'identité — recto"),
+    await immDocLink(d.piece_identite_verso_url, "Pièce d'identité — verso"),
     await immDocLink(d.certificat_residence_url, "Certificat de résidence"),
     await immDocLink(d.justificatif_propriete_url, "Justificatif de propriété"),
     await immDocLink(d.dmc_url, "Formulaire DMC"),
@@ -509,7 +510,24 @@ async function selectImm(id){
     <h3 style="margin:18px 0 6px">Décision</h3>
     <select id="immStatut">${IMM_STATUTS.map(s=>`<option value="${s}" ${s===d.statut?'selected':''}>${s}</option>`).join("")}</select>
     <button class="btn-primary" style="margin-top:12px;width:100%" onclick="updateImmStatut('${d.id}')">Enregistrer la décision</button>
-    <div id="immMsg" class="muted" style="margin-top:8px"></div>`;
+    <div id="immMsg" class="muted" style="margin-top:8px"></div>
+    <button style="margin-top:18px;width:100%;background:#FDECEA;color:#B71C1C;border:1px solid #F5B7B1;border-radius:8px;padding:10px;font-weight:700;cursor:pointer" onclick="deleteImm('${d.id}')">🗑️ Supprimer définitivement la demande</button>`;
+}
+
+async function deleteImm(id){
+  const d = immDemandes.find(x=>x.id===id);
+  if(!d) return;
+  if(!confirm(`Supprimer DÉFINITIVEMENT la demande de ${d.prenom} ${d.nom} (N° ${d.tracking||'—'}) et ses documents ?\n\nCette action est irréversible.`)) return;
+  $("immMsg").textContent = "Suppression…";
+  // 1) Supprimer les fichiers du bucket privé (évite les orphelins).
+  const paths = [d.piece_identite_url, d.piece_identite_verso_url, d.certificat_residence_url, d.justificatif_propriete_url, d.dmc_url].filter(Boolean);
+  if(paths.length){ await sb.storage.from("immatriculation").remove(paths); }
+  // 2) Supprimer la ligne.
+  const { error } = await sb.from("demandes_immatriculation").delete().eq("id", id);
+  if(error){ $("immMsg").textContent = "Erreur : "+error.message; return; }
+  immSelectedId = null;
+  $("immDetail").innerHTML = `<div class="empty">Demande supprimée.</div>`;
+  await loadImmatriculations();
 }
 
 async function updateImmStatut(id){
