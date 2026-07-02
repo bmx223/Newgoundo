@@ -1,4 +1,5 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import jpeg from 'npm:jpeg-js@0.4.4';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -8,6 +9,54 @@ async function sha256Hex(buf: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', buf);
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+// Hash perceptuel (average-hash 8x8 = 64 bits) calculé EN LOCAL (Deno, sans
+// service externe). Suppose que l'app a redimensionné la capture côté client
+// (voir app/immatriculation/index.tsx, compressDoc — 1600px) : un décodeur JPEG
+// pur JS ne peut pas traiter une photo caméra pleine résolution (~12 Mpx) dans
+// les limites de calcul de la fonction (vérifié empiriquement : WORKER_RESOURCE_LIMIT).
+// Détecte « la même photo prise plusieurs fois » même si chaque capture produit
+// un fichier différent octet-à-octet (invisible au hash SHA-256 exact).
+function perceptualHashHex(bytes: Uint8Array): string | null {
+  try {
+    const img = jpeg.decode(bytes, { useTArray: true, maxResolutionInMP: 6 });
+    const { width, height, data } = img; // RGBA
+    const gray = new Float64Array(64);
+    const cellW = width / 8, cellH = height / 8;
+    for (let gy = 0; gy < 8; gy++) {
+      for (let gx = 0; gx < 8; gx++) {
+        let sum = 0, count = 0;
+        const x0 = Math.floor(gx * cellW), x1 = Math.max(x0 + 1, Math.floor((gx + 1) * cellW));
+        const y0 = Math.floor(gy * cellH), y1 = Math.max(y0 + 1, Math.floor((gy + 1) * cellH));
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) {
+            const idx = (y * width + x) * 4;
+            sum += 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+            count++;
+          }
+        }
+        gray[gy * 8 + gx] = count > 0 ? sum / count : 0;
+      }
+    }
+    const avg = gray.reduce((a, b) => a + b, 0) / 64;
+    let bits = 0n;
+    for (let i = 0; i < 64; i++) { bits = (bits << 1n) | (gray[i] >= avg ? 1n : 0n); }
+    return bits.toString(16).padStart(16, '0');
+  } catch (e) {
+    console.warn('perceptualHashHex: décodage impossible (format non-JPEG, corrompu, ou trop volumineux):', (e as Error)?.message);
+    return null;
+  }
+}
+
+function hammingHex(a: string, b: string): number | null {
+  try {
+    let x = BigInt('0x' + a) ^ BigInt('0x' + b);
+    let count = 0;
+    while (x > 0n) { count += Number(x & 1n); x >>= 1n; }
+    return count;
+  } catch { return null; }
+}
+const HAMMING_NEAR_DUP = 8; // sur 64 bits ; marge un peu plus large que le service Python (captures caméra réelles)
 
 const BUCKET = 'immatriculation';
 const DOCS: Array<['identite' | 'residence' | 'propriete' | 'dmc', string]> = [
@@ -21,7 +70,7 @@ const DOC_LABEL: Record<string, string> = {
   propriete: 'Justificatif de propriété', dmc: 'Formulaire DMC',
 };
 const STATUT_REJETEE = 'rejetée';
-const IDEMPOTENCY_WINDOW_MS = 15_000; // fenêtre anti double-déclenchement (trigger DB + appel client)
+const IDEMPOTENCY_WINDOW_MS = 15_000;
 
 type Flag = { code: string; label: string; severity: string };
 type InferenceResult = {
@@ -33,15 +82,6 @@ type InferenceResult = {
   consistency?: { is_consistent?: boolean; similarity_score?: number };
 };
 
-// Moteur de risque des demandes d'immatriculation — 3 barrières :
-//  1) Anti-spam : documents identiques/réutilisés (SHA-256 exact + pHash quasi-doublon)
-//  2) OCR NINA : authenticité/validité/expiration de la pièce (micro-service Phase 1b)
-//  3) Cohérence des noms : nom déclaré vs nom lu sur la pièce
-// Convention : risk_score 0-100 où HAUT = RISQUÉ. Le rejet automatique (statut
-// 'rejetée') n'est prononcé que sur un motif AVÉRÉ (barrière 1, ou
-// recommendation=REJECT de la barrière 2/3) — jamais sur un simple score agrégé
-// moyen. Le statut_paiement n'est JAMAIS modifié ici (réservé au webhook de
-// paiement, qui applique lui-même le verrou fail-safe côté argent).
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const { demande_id } = (await req.json().catch(() => ({}))) as { demande_id?: string };
@@ -51,8 +91,6 @@ Deno.serve(async (req) => {
   const { data: d, error } = await admin.from('demandes_immatriculation').select('*').eq('id', demande_id).maybeSingle();
   if (error || !d) return json({ error: 'demande introuvable' }, 404);
 
-  // Garde d'idempotence : le trigger DB (insert/update) ET le client appellent
-  // tous deux cette fonction ; on évite une double analyse concurrente rapprochée.
   if (d.analyzed_at) {
     const age = Date.now() - new Date(d.analyzed_at as string).getTime();
     if (age >= 0 && age < IDEMPOTENCY_WINDOW_MS) {
@@ -62,11 +100,15 @@ Deno.serve(async (req) => {
   }
 
   const hashes: Record<string, string | null> = { identite: null, residence: null, propriete: null, dmc: null };
+  const phashes: Record<string, string | null> = { identite: null, residence: null, propriete: null, dmc: null };
   const flags: Flag[] = [];
   const rejectReasons: string[] = [];
   let score = 0;
 
-  // --- Barrière 1a : téléchargement + empreintes SHA-256 + complétude ---
+  // --- Barrière 1a : téléchargement (SHA-256 exact + pHash local) + complétude ---
+  // NB : le fichier téléchargé est celui envoyé par l'app, déjà redimensionné à
+  // 1600px côté client (voir compressDoc dans app/immatriculation/index.tsx) —
+  // sans quoi le décodage JPEG pur JS dépasse les ressources de la fonction.
   for (const [kind, col] of DOCS) {
     const path = (d as Record<string, unknown>)[col] as string | null;
     if (!path) {
@@ -81,16 +123,34 @@ Deno.serve(async (req) => {
       score += 20;
       continue;
     }
-    hashes[kind] = await sha256Hex(await file.arrayBuffer());
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    hashes[kind] = await sha256Hex(bytes.buffer);
+    phashes[kind] = perceptualHashHex(bytes);
   }
 
-  // --- Barrière 1b : doublons INTERNES exacts (même fichier pour 2 catégories) — stop immédiat ---
+  // --- Barrière 1b : doublons INTERNES (fichier EXACT, ou photo quasi-identique
+  // reprise pour 2 catégories différentes) — stop immédiat, TOUJOURS actif. ---
   const presentHashes = Object.values(hashes).filter((h): h is string => !!h);
   const myHashes = new Set(presentHashes);
-  if (presentHashes.length > 1 && myHashes.size < presentHashes.length) {
-    const motif = 'Fraude documentaire : le même fichier a été fourni pour plusieurs documents différents (SHA-256 identique)';
-    flags.push({ code: 'documents_identiques', label: motif, severity: 'élevé' });
-    console.error(`[analyze ${demande_id}] REJET AUTO (barrière 1 - doublon exact interne):`, { hashes });
+  const exactDup = presentHashes.length > 1 && myHashes.size < presentHashes.length;
+
+  let nearDupPair: [string, string] | null = null;
+  const kinds = Object.keys(phashes);
+  for (let i = 0; i < kinds.length && !nearDupPair; i++) {
+    for (let j = i + 1; j < kinds.length; j++) {
+      const ha = phashes[kinds[i]], hb = phashes[kinds[j]];
+      if (!ha || !hb) continue;
+      const dist = hammingHex(ha, hb);
+      if (dist !== null && dist <= HAMMING_NEAR_DUP) { nearDupPair = [kinds[i], kinds[j]]; break; }
+    }
+  }
+
+  if (exactDup || nearDupPair) {
+    const motif = exactDup
+      ? 'Fraude documentaire : le même fichier a été fourni pour plusieurs documents différents (SHA-256 identique)'
+      : `Fraude documentaire : ${DOC_LABEL[nearDupPair![0]]} et ${DOC_LABEL[nearDupPair![1]]} semblent être la même photo (quasi-doublon visuel)`;
+    flags.push({ code: exactDup ? 'documents_identiques' : 'documents_visuellement_identiques', label: motif, severity: 'élevé' });
+    console.error(`[analyze ${demande_id}] REJET AUTO (barrière 1 - doublon ${exactDup ? 'exact' : 'visuel'}):`, { hashes, phashes });
     const { error: upErr } = await admin.from('demandes_immatriculation').update({
       statut: STATUT_REJETEE,
       motif_rejet: motif,
@@ -162,25 +222,15 @@ Deno.serve(async (req) => {
         flags.push({ code: c.code, label: c.label, severity: c.severity });
         score += Number(c.score_delta) || 0;
       }
-      if ((out.checks ?? []).some((c) => c.code === 'documents_visuellement_identiques')) {
-        rejectReasons.push('documents visuellement identiques fournis pour des pièces différentes (quasi-doublon photo)');
-      }
-
       if (out.recommendation === 'REJECT') {
         const reasons = out.reject_reasons?.length ? out.reject_reasons : ['analyse documentaire défavorable'];
         rejectReasons.push(...reasons);
       }
-
-      // trust (haut = fiable) -> risque (haut = risqué), fusionné sans écraser la barrière 1.
       if (typeof out.global_trust_score === 'number') {
         score = Math.max(score, 100 - Math.max(0, Math.min(100, Math.round(out.global_trust_score))));
       }
       console.log(`[analyze ${demande_id}] inférence OK: reco=${out.recommendation} trust=${out.global_trust_score} consistent=${out.consistency?.is_consistent}`);
     } catch (e) {
-      // FAIL-SAFE : vérification indisponible => on N'ACCEPTE PAS par défaut.
-      // Le statut reste 'en attente' (pas de rejet permanent pour une panne
-      // transitoire) MAIS le paiement est bloqué côté webhook tant que
-      // 'verification_indisponible' est présent dans risk_flags.
       console.error(`[analyze ${demande_id}] SERVICE D'INFERENCE INJOIGNABLE (fail-safe activé):`, (e as Error)?.message);
       flags.push({
         code: 'verification_indisponible',
@@ -190,7 +240,12 @@ Deno.serve(async (req) => {
       score = Math.max(score, 50);
     }
   } else {
-    console.warn(`[analyze ${demande_id}] INFERENCE_URL non configurée — seule la barrière anti-spam (1) est active.`);
+    console.warn(`[analyze ${demande_id}] INFERENCE_URL non configurée — barrières 2/3 (OCR NINA, cohérence des noms) INACTIVES. Seule la barrière 1 (anti-spam/doublon) protège cette demande.`);
+    flags.push({
+      code: 'ocr_non_verifie',
+      label: "L'authenticité de la pièce et la cohérence du nom n'ont PAS été vérifiées (service d'analyse documentaire non connecté) — contrôle manuel requis",
+      severity: 'élevé',
+    });
   }
 
   score = Math.max(0, Math.min(100, score));
@@ -205,7 +260,6 @@ Deno.serve(async (req) => {
     console.log(`[analyze ${demande_id}] statut=${statut} risque=${score}/100 (${level}) flags=[${flags.map((f) => f.code).join(', ')}]`);
   }
 
-  // NB : statut_paiement volontairement absent — l'analyse ne touche jamais au paiement.
   const { error: upErr } = await admin.from('demandes_immatriculation').update({
     statut,
     motif_rejet: motif,

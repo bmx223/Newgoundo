@@ -7,6 +7,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
@@ -113,6 +114,23 @@ export default function ImmatriculationScreen() {
     );
   };
 
+  // Redimensionne la capture caméra (souvent >10 Mpx en pleine résolution) à une
+  // taille raisonnable pour la lecture d'un document (1600 px sur le plus grand
+  // côté suffit largement) : réduit la donnée mobile envoyée ET permet l'analyse
+  // serveur (quasi-doublon photo, futur OCR) qui échoue/dépasse ses ressources
+  // sur une image de capteur pleine résolution.
+  const compressDoc = async (uri: string): Promise<string> => {
+    try {
+      const manipulate = (ImageManipulator as unknown as {
+        manipulateAsync: (uri: string, actions: unknown[], options?: unknown) => Promise<{ uri: string }>;
+      }).manipulateAsync;
+      const result = await manipulate(uri, [{ resize: { width: 1600 } }], { compress: 0.7 });
+      return result.uri;
+    } catch {
+      return uri;
+    }
+  };
+
   const pickDoc = async (setter: (d: PickedDoc) => void) => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (perm.status !== 'granted') {
@@ -127,7 +145,15 @@ export default function ImmatriculationScreen() {
     });
     if (res.canceled || !res.assets?.[0]) return;
     const a = res.assets[0];
-    const doc: PickedDoc = { uri: a.uri, name: `capture-${Date.now()}.jpg`, size: a.fileSize, mimeType: 'image/jpeg' };
+    const resizedUri = await compressDoc(a.uri);
+    let size = a.fileSize;
+    try {
+      const { File } = require('expo-file-system') as typeof import('expo-file-system');
+      size = new File(resizedUri).size ?? a.fileSize;
+    } catch {
+      // taille indisponible : on garde celle de la capture d'origine
+    }
+    const doc: PickedDoc = { uri: resizedUri, name: `capture-${Date.now()}.jpg`, size, mimeType: 'image/jpeg' };
     const err = validateDoc(doc);
     if (err) {
       notify('Fichier non valide', err);
