@@ -346,8 +346,10 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <DocField label="Pièce d'identité — recto *" hint="Capturez la pièce en direct, bien à plat et nette" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
-        <DocField label="Pièce d'identité — verso *" hint="Face arrière avec la bande de texte (zone MRZ) bien lisible" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+        <IdCardExample variant="recto" />
+        <DocField label="Pièce d'identité — recto *" hint="La face avec votre photo" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <IdCardExample variant="verso" />
+        <DocField label="Pièce d'identité — verso *" hint="La face avec la bande de texte" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <DocField label="Justificatif de propriété *" hint="Facture d'achat ou vignette de l'année en cours" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 
@@ -419,6 +421,68 @@ const DocField = ({
           <Text style={styles.docPickText}>＋  Téléverser un fichier</Text>
         </TouchableOpacity>
       )}
+    </View>
+  );
+};
+
+// Schéma illustré (pas une vraie carte de citoyen) montrant où se trouvent les
+// informations importantes sur chaque face — pensé pour un public peu à l'aise
+// avec l'écrit : peu de texte, des zones visuelles claires.
+const IdCardExample = ({ variant }: { variant: 'recto' | 'verso' }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.cardExample}>
+      {variant === 'recto' ? (
+        <>
+          <View style={styles.cardExampleFrame}>
+            <View style={styles.cardExampleBanner}>
+              <Text style={styles.cardExampleBannerText} numberOfLines={1}>RÉPUBLIQUE DU MALI</Text>
+            </View>
+            <View style={styles.cardExampleBody}>
+              <View style={styles.cardExamplePhoto}>
+                <Text style={styles.cardExamplePhotoIcon}>👤</Text>
+              </View>
+              <View style={styles.cardExampleFields}>
+                <CardFieldRow label="NOM" width="85%" />
+                <CardFieldRow label="PRÉNOM" width="70%" />
+                <CardFieldRow label="NINA" width="60%" />
+              </View>
+            </View>
+          </View>
+          <Text style={styles.cardExampleCaption}>👆 Le côté avec votre photo, votre nom et votre prénom bien lisibles</Text>
+        </>
+      ) : (
+        <>
+          <View style={styles.cardExampleFrame}>
+            <View style={styles.cardExampleVersoTop}>
+              <View style={styles.cardExampleQr} />
+              <View style={styles.cardExampleBarcode}>
+                {[14, 22, 10, 26, 16, 20, 12, 24, 18, 10, 22, 14].map((h, i) => (
+                  <View key={i} style={[styles.cardExampleBarcodeLine, { height: h }]} />
+                ))}
+              </View>
+            </View>
+            <View style={styles.cardExampleMrz}>
+              <Text style={styles.cardExampleMrzLine} numberOfLines={1}>I&lt;MLI●●●●●●●●●●●●●●●●●●●●●●</Text>
+              <Text style={styles.cardExampleMrzLine} numberOfLines={1}>●●●●●●M●●●●●●MLI●●●●●●●●●●●●</Text>
+              <Text style={styles.cardExampleMrzLine} numberOfLines={1}>NOM●●PRENOM●●●●●●●●●●●●●●●●</Text>
+            </View>
+          </View>
+          <Text style={styles.cardExampleCaption}>👆 Le côté avec la bande de texte tout en bas, bien entière et nette</Text>
+        </>
+      )}
+    </View>
+  );
+};
+
+const CardFieldRow = ({ label, width }: { label: string; width: `${number}%` }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.cardExampleFieldRow}>
+      <Text style={styles.cardExampleFieldLabel}>{label}</Text>
+      <View style={[styles.cardExampleFieldBar, { width }]} />
     </View>
   );
 };
@@ -496,6 +560,53 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       marginBottom: spacing.md,
     },
     captureGuideTitle: { fontSize: 13, fontWeight: '800', color: colors.text, marginBottom: spacing.sm },
+    cardExample: { marginBottom: spacing.sm, alignItems: 'center' },
+    cardExampleFrame: {
+      width: '100%',
+      aspectRatio: 1.586, // format carte ID standard (ISO/IEC 7810 ID-1)
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.lg,
+      overflow: 'hidden',
+    },
+    cardExampleBanner: {
+      backgroundColor: colors.primary,
+      paddingVertical: 6,
+      paddingHorizontal: spacing.sm,
+    },
+    cardExampleBannerText: { color: colors.white, fontSize: 11, fontWeight: '800', textAlign: 'center' },
+    cardExampleBody: { flex: 1, flexDirection: 'row', padding: spacing.sm, gap: spacing.sm, alignItems: 'center' },
+    cardExamplePhoto: {
+      width: '30%',
+      aspectRatio: 0.8,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cardExamplePhotoIcon: { fontSize: 28 },
+    cardExampleFields: { flex: 1, gap: 8 },
+    cardExampleFieldRow: { gap: 3 },
+    cardExampleFieldLabel: { fontSize: 10, fontWeight: '800', color: colors.textFaint },
+    cardExampleFieldBar: { height: 7, borderRadius: 4, backgroundColor: colors.borderStrong },
+    cardExampleVersoTop: { flexDirection: 'row', alignItems: 'center', padding: spacing.sm, gap: spacing.md },
+    cardExampleQr: { width: 34, height: 34, backgroundColor: colors.borderStrong, borderRadius: radius.sm },
+    cardExampleBarcode: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 34 },
+    cardExampleBarcodeLine: { width: 3, backgroundColor: colors.text, borderRadius: 1 },
+    cardExampleMrz: {
+      backgroundColor: colors.primaryLight,
+      borderTopWidth: 2,
+      borderTopColor: colors.primary,
+      paddingVertical: 6,
+      paddingHorizontal: spacing.sm,
+      gap: 2,
+      marginTop: 'auto',
+    },
+    cardExampleMrzLine: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 9, color: colors.primaryDark, letterSpacing: 0.5 },
+    cardExampleCaption: { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: 6, paddingHorizontal: spacing.sm },
     captureGuideFrame: {
       borderWidth: 1.5,
       borderColor: colors.primary,
