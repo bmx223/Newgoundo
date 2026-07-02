@@ -17,13 +17,15 @@ Implémenté ici (fiable, sans modèle commercial) :
 - Falsification possible par Error Level Analysis (ELA) — signal conservateur.
 - Hash perceptuel (average-hash, NON haché cryptographiquement) pour permettre
   une comparaison de similarité (distance de Hamming) entre documents.
+- Lecture de la zone MRZ (verso carte NINA) via PassportEye — chiffres de
+  contrôle vérifiés mathématiquement, nom croisé avec le recto et le nom déclaré.
 
 Principe de sécurité : en cas de doute (OCR illisible, champs manquants),
 on renvoie systématiquement is_valid_type/is_consistent = False. Le système
 ne doit JAMAIS présumer qu'un document est valide faute de preuve du contraire.
 
-À renforcer plus tard : MRZ (PassportEye), LayoutLM pour les champs structurés,
-détecteurs de falsification profonds, face-match + liveness, anti-réphoto (moiré).
+À renforcer plus tard : LayoutLM pour les champs structurés, détecteurs de
+falsification profonds, face-match + liveness, anti-réphoto (moiré).
 """
 from __future__ import annotations
 
@@ -56,7 +58,7 @@ NINA_KEYWORDS = [
     "CARTE NINA",
 ]
 
-# Seuils de cohérence des noms (voir _name_similarity). token_set_ratio est
+# Seuils de cohérence des noms (voir name_similarity). token_set_ratio est
 # nettement plus tolérant aux noms composés / prénoms multiples maliens que
 # token_sort_ratio seul (qui pénalise les différences de longueur).
 NAME_SORT_THRESHOLD = 85
@@ -64,7 +66,8 @@ NAME_SET_THRESHOLD = 90
 MIN_SHARED_TOKENS = 2  # évite qu'un seul prénom commun (ex. « Amadou ») suffise
 
 LABEL = {
-    "identite": "Pièce d'identité",
+    "identite": "Pièce d'identité (recto)",
+    "identite_verso": "Pièce d'identité (verso)",
     "residence": "Certificat de résidence",
     "propriete": "Justificatif de propriété",
     "dmc": "Formulaire DMC",
@@ -295,7 +298,7 @@ def _parse_date(value: str) -> date | None:
     return None
 
 
-def _name_similarity(name_a: str, name_b: str) -> dict[str, Any]:
+def name_similarity(name_a: str, name_b: str) -> dict[str, Any]:
     """
     Compare deux noms de façon tolérante aux noms composés maliens (plusieurs
     prénoms, particules) : on combine token_sort_ratio (ordre des mots) et
@@ -342,13 +345,60 @@ def verify_document_consistency(nina_data: dict[str, Any], invoice_name: str | N
         logger.warning("verify_document_consistency: nom illisible sur la pièce -> is_consistent=False (fail-safe)")
         return {"is_consistent": False, "similarity_score": 0, "method": "nom_piece_illisible"}
 
-    result = _name_similarity(nina_full, invoice_name)
+    result = name_similarity(nina_full, invoice_name)
     if not result["is_consistent"]:
         logger.warning(
             "verify_document_consistency: NOM NON CONCORDANT — carte=%r declare=%r sort=%s set=%s partages=%s",
             nina_full, invoice_name, result.get("sort_score"), result.get("set_score"), result.get("shared_tokens"),
         )
     return result
+
+
+def read_mrz_verso(content: bytes) -> dict[str, Any]:
+    """
+    Lit la zone MRZ (bande de texte normalisée ICAO 9303) au verso de la carte
+    NINA, via PassportEye (localisation + OCR de la bande + vérification des
+    chiffres de contrôle intégrés au format — falsifier un champ sans recalculer
+    le bon chiffre de contrôle devient détectable mathématiquement, sans base
+    de données externe).
+
+    Fail-safe : toute erreur (bande absente, illisible) renvoie mrz_found=False
+    plutôt que de lever une exception — l'absence de MRZ ne doit jamais faire
+    planter l'analyse, seulement priver la demande de ce signal de confiance.
+    """
+    try:
+        from passporteye import read_mrz as _read_mrz
+
+        mrz = _read_mrz(io.BytesIO(content))
+        if mrz is None:
+            return {"mrz_found": False}
+        data = mrz.to_dict()
+    except Exception as exc:
+        logger.warning("read_mrz_verso: lecture MRZ impossible: %s", exc)
+        return {"mrz_found": False}
+
+    nom = (data.get("surname") or "").strip() or None
+    prenom = (data.get("names") or "").strip() or None
+    checks_ok = all(
+        data.get(k) for k in ("valid_number", "valid_date_of_birth", "valid_expiration_date", "valid_composite")
+    )
+
+    if not checks_ok:
+        logger.warning(
+            "read_mrz_verso: chiffres de contrôle MRZ invalides (falsification possible) — %s",
+            {k: data.get(k) for k in ("valid_number", "valid_date_of_birth", "valid_expiration_date", "valid_composite")},
+        )
+
+    return {
+        "mrz_found": True,
+        "valid_score": data.get("valid_score"),
+        "checks_ok": checks_ok,
+        "nom": nom,
+        "prenom": prenom,
+        "date_naissance": data.get("date_of_birth"),
+        "expiration": data.get("expiration_date"),
+        "numero_document": data.get("number"),
+    }
 
 
 def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:

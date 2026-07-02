@@ -195,6 +195,7 @@ export interface Database {
           telephone: string;
           adresse: string;
           piece_identite_url: string | null;
+          piece_identite_verso_url: string | null;
           certificat_residence_url: string | null;
           justificatif_propriete_url: string | null;
           dmc_url: string | null;
@@ -222,6 +223,7 @@ export interface Database {
           telephone: string;
           adresse: string;
           piece_identite_url?: string | null;
+          piece_identite_verso_url?: string | null;
           certificat_residence_url?: string | null;
           justificatif_propriete_url?: string | null;
           dmc_url?: string | null;

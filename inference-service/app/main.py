@@ -28,7 +28,15 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from .checks import BLUR_THRESHOLD, analyze_document, cross_checks, validate_nina_card, verify_document_consistency
+from .checks import (
+    BLUR_THRESHOLD,
+    analyze_document,
+    cross_checks,
+    name_similarity,
+    read_mrz_verso,
+    validate_nina_card,
+    verify_document_consistency,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("goundo.inference")
@@ -74,6 +82,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         "extracted_data": {"nom": None, "prenom": None, "expiry": None},
         "reason": "document_non_fourni",
     }
+    mrz: dict[str, object] = {"mrz_found": False}
 
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         for doc in payload.documents:
@@ -91,6 +100,8 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             if doc.kind == "identite":
                 nina_validation = validate_nina_card(res.get("text") or "")
                 nina_data = nina_validation.get("extracted_data", {})
+            elif doc.kind == "identite_verso":
+                mrz = read_mrz_verso(content)
 
             ocr[doc.kind] = {
                 "texte": (res.get("text") or "")[:600],
@@ -100,6 +111,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
                 "extracted_data": nina_validation.get("extracted_data", {}) if doc.kind == "identite" else None,
                 "is_expired": nina_validation.get("is_expired") if doc.kind == "identite" else None,
                 "invalid_reason": nina_validation.get("reason") if doc.kind == "identite" else None,
+                "mrz": mrz if doc.kind == "identite_verso" else None,
             }
 
     checks = cross_checks(per_doc, payload.applicant.model_dump())
@@ -137,6 +149,42 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             "score_delta": 60,
         })
 
+    # --- Verso (zone MRZ) : chiffres de contrôle + croisement des noms. ---
+    # Fail-safe : l'absence de MRZ lisible (photo verso imparfaite) n'entraîne
+    # PAS de rejet à elle seule — seul un signal AVÉRÉ (contrôle invalide, ou
+    # noms qui se contredisent) est traité comme une preuve de fraude.
+    mrz_composite_invalid = False
+    mrz_recto_mismatch = False
+    if mrz.get("mrz_found"):
+        if not mrz.get("checks_ok"):
+            mrz_composite_invalid = True
+            checks.append({
+                "code": "verso_mrz_invalide",
+                "label": "Les chiffres de contrôle de la zone MRZ (verso) ne correspondent pas aux données "
+                          "— falsification probable du document.",
+                "severity": "élevé",
+                "score_delta": 90,
+            })
+
+        mrz_full = " ".join(part for part in [mrz.get("prenom"), mrz.get("nom")] if part).strip()
+        if mrz_full and nina_data and (nina_data.get("nom") or nina_data.get("prenom")):
+            recto_full = " ".join(part for part in [nina_data.get("prenom"), nina_data.get("nom")] if part).strip()
+            if recto_full and not name_similarity(mrz_full, recto_full)["is_consistent"]:
+                mrz_recto_mismatch = True
+                checks.append({
+                    "code": "verso_recto_non_concordant",
+                    "label": "Le nom lu au verso (zone MRZ) ne correspond pas au nom lu au recto de la pièce.",
+                    "severity": "élevé",
+                    "score_delta": 70,
+                })
+        if mrz_full and invoice_name and not name_similarity(mrz_full, invoice_name)["is_consistent"]:
+            checks.append({
+                "code": "nom_non_concordant_mrz",
+                "label": "Le nom déclaré ne correspond pas au nom lu dans la zone MRZ (verso).",
+                "severity": "élevé",
+                "score_delta": 60,
+            })
+
     blur_score = identite_ocr.get("blur_score") if identite_ocr else None
     is_blurry = blur_score is not None and blur_score < BLUR_THRESHOLD
 
@@ -151,6 +199,12 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         reject_reasons.append("nom déclaré non concordant avec la pièce d'identité")
     if any(c["code"] == "documents_visuellement_identiques" for c in checks):
         reject_reasons.append("documents visuellement identiques fournis pour des pièces différentes")
+    if mrz_composite_invalid:
+        reject_reasons.append("zone MRZ du verso invalide (chiffres de contrôle incohérents)")
+    if mrz_recto_mismatch:
+        reject_reasons.append("nom du verso (MRZ) non concordant avec le nom du recto")
+    if any(c["code"] == "nom_non_concordant_mrz" for c in checks):
+        reject_reasons.append("nom déclaré non concordant avec la zone MRZ du verso")
 
     if reject_reasons:
         recommendation = "REJECT"
@@ -162,12 +216,13 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     quality_points = 0 if is_blurry else 20
     authenticity_points = 40 if is_valid_nina and not is_expired else 0
     consistency_points = 40 if consistency.get("is_consistent") else 0
-    global_trust_score = quality_points + authenticity_points + consistency_points
+    mrz_bonus = 10 if mrz.get("mrz_found") and mrz.get("checks_ok") and not mrz_recto_mismatch else 0
+    global_trust_score = min(100, quality_points + authenticity_points + consistency_points + mrz_bonus)
 
     logger.info(
-        "demande=%s recommendation=%s trust_score=%s valid_nina=%s expired=%s consistent=%s reasons=%s",
+        "demande=%s recommendation=%s trust_score=%s valid_nina=%s expired=%s consistent=%s mrz_found=%s mrz_ok=%s reasons=%s",
         payload.demande_id, recommendation, global_trust_score, is_valid_nina, is_expired,
-        consistency.get("is_consistent"), reject_reasons,
+        consistency.get("is_consistent"), mrz.get("mrz_found"), mrz.get("checks_ok"), reject_reasons,
     )
 
     return {

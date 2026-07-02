@@ -1,9 +1,9 @@
 /**
  * Demande d'immatriculation (motos / tricycles) — Bamako.
- * Collecte les informations du demandeur + 4 documents (pièce d'identité,
- * certificat de résidence, justificatif de propriété, DMC remplie), valide
- * strictement les fichiers, et enregistre la demande (documents dans un bucket
- * PRIVÉ). Aligné sur les conventions GOUNDO (mode démo + réel).
+ * Collecte les informations du demandeur + 5 documents (pièce d'identité
+ * recto + verso, certificat de résidence, justificatif de propriété, DMC
+ * remplie), valide strictement les fichiers, et enregistre la demande
+ * (documents dans un bucket PRIVÉ). Aligné sur les conventions GOUNDO (mode démo + réel).
  */
 import { Image } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -77,6 +77,7 @@ export interface DemandeImmatInput {
   telephone: string;
   adresse: string;
   pieceIdentite?: PickedDoc | null;
+  pieceIdentiteVerso?: PickedDoc | null;
   certificatResidence?: PickedDoc | null;
   justificatifPropriete?: PickedDoc | null;
   dmc?: PickedDoc | null;
@@ -91,6 +92,7 @@ export interface DemandeImmat {
   telephone: string;
   adresse: string;
   piece_identite_url: string | null;
+  piece_identite_verso_url: string | null;
   certificat_residence_url: string | null;
   justificatif_propriete_url: string | null;
   dmc_url: string | null;
@@ -257,6 +259,7 @@ export async function submitDemandeImmatriculation(
       telephone: input.telephone,
       adresse: input.adresse,
       piece_identite_url: input.pieceIdentite?.uri ?? null,
+      piece_identite_verso_url: input.pieceIdentiteVerso?.uri ?? null,
       certificat_residence_url: input.certificatResidence?.uri ?? null,
       justificatif_propriete_url: input.justificatifPropriete?.uri ?? null,
       dmc_url: input.dmc?.uri ?? null,
@@ -307,6 +310,7 @@ export async function submitDemandeImmatriculation(
   let row = data as DemandeImmat;
   const patch: {
     piece_identite_url?: string;
+    piece_identite_verso_url?: string;
     certificat_residence_url?: string;
     justificatif_propriete_url?: string;
     dmc_url?: string;
@@ -314,6 +318,10 @@ export async function submitDemandeImmatriculation(
   if (input.pieceIdentite) {
     const p = await uploadDoc(input.pieceIdentite, input.userId, row.id, 'identite');
     if (p) patch.piece_identite_url = p;
+  }
+  if (input.pieceIdentiteVerso) {
+    const p = await uploadDoc(input.pieceIdentiteVerso, input.userId, row.id, 'identite_verso');
+    if (p) patch.piece_identite_verso_url = p;
   }
   if (input.certificatResidence) {
     const p = await uploadDoc(input.certificatResidence, input.userId, row.id, 'residence');

@@ -18,6 +18,7 @@ const baseRow: DemandeImmat = {
   telephone: '+22370000000',
   adresse: 'Bamako',
   piece_identite_url: 'user-1/imm-1-identite.jpg',
+  piece_identite_verso_url: 'user-1/imm-1-identite-verso.jpg',
   certificat_residence_url: 'user-1/imm-1-residence.jpg',
   justificatif_propriete_url: 'user-1/imm-1-propriete.jpg',
   dmc_url: 'user-1/imm-1-dmc.jpg',

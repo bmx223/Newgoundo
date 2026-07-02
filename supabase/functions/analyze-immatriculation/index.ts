@@ -59,18 +59,24 @@ function hammingHex(a: string, b: string): number | null {
 const HAMMING_NEAR_DUP = 8; // sur 64 bits ; marge un peu plus large que le service Python (captures caméra réelles)
 
 const BUCKET = 'immatriculation';
-const DOCS: Array<['identite' | 'residence' | 'propriete' | 'dmc', string]> = [
+const DOCS: Array<['identite' | 'identite_verso' | 'residence' | 'propriete' | 'dmc', string]> = [
   ['identite', 'piece_identite_url'],
+  ['identite_verso', 'piece_identite_verso_url'],
   ['residence', 'certificat_residence_url'],
   ['propriete', 'justificatif_propriete_url'],
   ['dmc', 'dmc_url'],
 ];
 const DOC_LABEL: Record<string, string> = {
-  identite: "Pièce d'identité", residence: 'Certificat de résidence',
+  identite: "Pièce d'identité (recto)", identite_verso: "Pièce d'identité (verso)",
+  residence: 'Certificat de résidence',
   propriete: 'Justificatif de propriété', dmc: 'Formulaire DMC',
 };
 const STATUT_REJETEE = 'rejetée';
 const IDEMPOTENCY_WINDOW_MS = 15_000;
+// Le service gratuit (Render free) peut être lent (démarrage à froid + OCR sur
+// 5 images) : Supabase tolère des exécutions > 50s sans les tuer (observé
+// empiriquement à 52.4s), donc on laisse une marge large avant d'abandonner.
+const INFERENCE_TIMEOUT_MS = 90_000;
 
 type Flag = { code: string; label: string; severity: string };
 type InferenceResult = {
@@ -99,8 +105,8 @@ Deno.serve(async (req) => {
     }
   }
 
-  const hashes: Record<string, string | null> = { identite: null, residence: null, propriete: null, dmc: null };
-  const phashes: Record<string, string | null> = { identite: null, residence: null, propriete: null, dmc: null };
+  const hashes: Record<string, string | null> = { identite: null, identite_verso: null, residence: null, propriete: null, dmc: null };
+  const phashes: Record<string, string | null> = { identite: null, identite_verso: null, residence: null, propriete: null, dmc: null };
   const flags: Flag[] = [];
   const rejectReasons: string[] = [];
   let score = 0;
@@ -130,6 +136,8 @@ Deno.serve(async (req) => {
 
   // --- Barrière 1b : doublons INTERNES (fichier EXACT, ou photo quasi-identique
   // reprise pour 2 catégories différentes) — stop immédiat, TOUJOURS actif. ---
+  // NB : le recto et le verso d'une VRAIE carte sont deux images légitimement
+  // différentes (photo vs zone MRZ) — aucun risque de faux positif entre eux.
   const presentHashes = Object.values(hashes).filter((h): h is string => !!h);
   const myHashes = new Set(presentHashes);
   const exactDup = presentHashes.length > 1 && myHashes.size < presentHashes.length;
@@ -186,7 +194,7 @@ Deno.serve(async (req) => {
     score += 25;
   }
 
-  // --- Barrières 2 et 3 : OCR NINA + cohérence des noms (micro-service d'inférence) ---
+  // --- Barrières 2 et 3 : OCR NINA + MRZ verso + cohérence des noms (micro-service d'inférence) ---
   let extracted: unknown = null;
   let inferenceReachable = false;
   const inferenceUrl = Deno.env.get('INFERENCE_URL');
@@ -200,7 +208,7 @@ Deno.serve(async (req) => {
         if (signed?.signedUrl) documents.push({ kind, signed_url: signed.signedUrl });
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25_000);
+      const timer = setTimeout(() => controller.abort(), INFERENCE_TIMEOUT_MS);
       const res = await fetch(`${inferenceUrl.replace(/\/$/, '')}/v1/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-inference-secret': Deno.env.get('INFERENCE_SECRET') ?? '' },
@@ -240,7 +248,7 @@ Deno.serve(async (req) => {
       score = Math.max(score, 50);
     }
   } else {
-    console.warn(`[analyze ${demande_id}] INFERENCE_URL non configurée — barrières 2/3 (OCR NINA, cohérence des noms) INACTIVES. Seule la barrière 1 (anti-spam/doublon) protège cette demande.`);
+    console.warn(`[analyze ${demande_id}] INFERENCE_URL non configurée — barrières 2/3 (OCR NINA, MRZ, cohérence des noms) INACTIVES. Seule la barrière 1 (anti-spam/doublon) protège cette demande.`);
     flags.push({
       code: 'ocr_non_verifie',
       label: "L'authenticité de la pièce et la cohérence du nom n'ont PAS été vérifiées (service d'analyse documentaire non connecté) — contrôle manuel requis",

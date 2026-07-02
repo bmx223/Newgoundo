@@ -1,8 +1,8 @@
 /**
  * Demande d'immatriculation (motos / tricycles) — Bamako.
- * Formulaire épuré et mobile : infos du demandeur + 4 documents (pièce d'identité,
- * certificat de résidence, justificatif de propriété, DMC remplie et signée),
- * avec validation stricte des fichiers (PDF/PNG/JPG, ≤ 5 Mo).
+ * Formulaire épuré et mobile : infos du demandeur + 5 documents (pièce d'identité
+ * recto + verso, certificat de résidence, justificatif de propriété, DMC remplie
+ * et signée), avec validation stricte des fichiers (PDF/PNG/JPG, ≤ 5 Mo).
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking } from 'react-native';
@@ -71,6 +71,7 @@ export default function ImmatriculationScreen() {
   const [telephone, setTelephone] = useState('');
   const [adresse, setAdresse] = useState('');
   const [pieceIdentite, setPieceIdentite] = useState<PickedDoc | null>(null);
+  const [pieceIdentiteVerso, setPieceIdentiteVerso] = useState<PickedDoc | null>(null);
   const [residence, setResidence] = useState<PickedDoc | null>(null);
   const [propriete, setPropriete] = useState<PickedDoc | null>(null);
   const [dmc, setDmc] = useState<PickedDoc | null>(null);
@@ -96,7 +97,7 @@ export default function ImmatriculationScreen() {
 
   const resetForm = () => {
     setTypeEngin('moto'); setNom(''); setPrenom(''); setTelephone(''); setAdresse('');
-    setPieceIdentite(null); setResidence(null); setPropriete(null); setDmc(null);
+    setPieceIdentite(null); setPieceIdentiteVerso(null); setResidence(null); setPropriete(null); setDmc(null);
   };
 
   // Défense en profondeur : même si le bouton ne devrait être rendu que pour
@@ -172,7 +173,8 @@ export default function ImmatriculationScreen() {
     const phoneErr = validatePhone(telephone);
     if (phoneErr) return notify('Téléphone', phoneErr);
     if (!adresse.trim()) return notify('Champs requis', 'Indiquez votre adresse à Bamako.');
-    if (!pieceIdentite) return notify('Document requis', 'Ajoutez votre pièce d’identité.');
+    if (!pieceIdentite) return notify('Document requis', 'Ajoutez le recto de votre pièce d’identité.');
+    if (!pieceIdentiteVerso) return notify('Document requis', 'Ajoutez le verso de votre pièce d’identité.');
     if (!residence) return notify('Document requis', 'Ajoutez le certificat de résidence.');
     if (!propriete) return notify('Document requis', 'Ajoutez le justificatif de propriété.');
     if (!dmc) return notify('Document requis', 'Ajoutez le formulaire DMC rempli et signé.');
@@ -189,6 +191,7 @@ export default function ImmatriculationScreen() {
         telephone: telephone.trim(),
         adresse: adresse.trim(),
         pieceIdentite,
+        pieceIdentiteVerso,
         certificatResidence: residence,
         justificatifPropriete: propriete,
         dmc,
@@ -336,7 +339,8 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <DocField label="Pièce d'identité *" hint="Capturez la pièce en direct, bien à plat et nette" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <DocField label="Pièce d'identité — recto *" hint="Capturez la pièce en direct, bien à plat et nette" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <DocField label="Pièce d'identité — verso *" hint="Face arrière avec la bande de texte (zone MRZ) bien lisible" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <DocField label="Justificatif de propriété *" hint="Facture d'achat ou vignette de l'année en cours" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 

@@ -585,7 +585,8 @@ create table if not exists public.demandes_immatriculation (
   prenom                     text not null,
   telephone                  text not null,
   adresse                    text not null,
-  piece_identite_url         text,  -- carte biométrique / passeport / permis
+  piece_identite_url         text,  -- carte biométrique / passeport / permis (recto)
+  piece_identite_verso_url   text,  -- verso de la carte NINA (zone MRZ)
   certificat_residence_url   text,
   justificatif_propriete_url text,  -- facture d'achat ou vignette
   dmc_url                    text,  -- Déclaration de Mise en Circulation remplie et signée
@@ -721,7 +722,10 @@ create trigger trg_protect_immat_fields before update on public.demandes_immatri
 create or replace function public.trigger_immat_analysis()
 returns trigger language plpgsql security definer set search_path = public, net as $$
 begin
-  if new.analyzed_at is null and new.dmc_url is not null and new.piece_identite_url is not null then
+  if new.analyzed_at is null
+     and new.dmc_url is not null
+     and new.piece_identite_url is not null
+     and new.piece_identite_verso_url is not null then
     perform net.http_post(
       url := 'https://hnmtrunrlyvphecxixkp.supabase.co/functions/v1/analyze-immatriculation',
       headers := '{"Content-Type":"application/json"}'::jsonb,
