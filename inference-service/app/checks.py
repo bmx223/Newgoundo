@@ -195,6 +195,65 @@ def _looks_like_nina_card(text: str) -> bool:
     return has_republique and has_nina
 
 
+# Mots qui trahissent un LIBELLÉ ou un autre champ (jamais un nom/prénom) : sert
+# à ne pas confondre la valeur avec le texte d'étiquette voisin (cartes bilingues).
+_NAME_STOPWORDS = (
+    "SURNAME", "FIRST", "NAME", "PRENOM", "NOM", "NATIONAL", "SEXE", "SEX",
+    "NAISSANCE", "BIRTH", "LIEU", "PLACE", "DELIVRANCE", "ISSUE", "EXPIR",
+    "PROFESSION", "OCCUPATION", "SIGNATURE", "MINISTRE", "NINA", "CARTE",
+    "REPUBLIQUE", "MALI", "DATE", "CEDEAO", "ECOWAS", "CARD", "NUMERO", "NUMBER",
+)
+
+
+def _looks_like_name_value(candidate: str) -> str | None:
+    """Nettoie une valeur candidate et la rejette si elle ressemble à un libellé
+    ou ne contient pas de vrai mot alphabétique (tolérant au bruit OCR)."""
+    cleaned = re.sub(r"[^A-Za-zÀ-ſ' -]", " ", candidate)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" '-")
+    if len(cleaned) < 2:
+        return None
+    folded = _fold_accents(cleaned).upper()
+    if any(word in folded for word in _NAME_STOPWORDS):
+        return None
+    if not re.search(r"[A-Za-z]{2,}", folded):
+        return None
+    return cleaned
+
+
+def _is_prenom_label(line_folded_upper: str) -> bool:
+    return "PRENOM" in line_folded_upper or "FIRST" in line_folded_upper
+
+
+def _is_nom_label(line_folded_upper: str) -> bool:
+    # « Nom / Surname » (ou OCR « Non / Surname ») sans être « Prénoms ».
+    if "PRENOM" in line_folded_upper:
+        return False
+    return "SURNAME" in line_folded_upper or bool(re.search(r"\bNO[MN]S?\b", line_folded_upper))
+
+
+def _extract_labeled_value(lines: list[str], is_label) -> str | None:
+    """Extrait la valeur associée à un libellé, en gérant DEUX dispositions :
+    - ancienne carte NINA : « NOM : TRAORE » (valeur sur la même ligne)
+    - nouvelle carte CEDEAO : « Nom / Surname » puis « TRAORE » (ligne suivante)
+    Tolère le bruit OCR et les libellés bilingues."""
+    for i, line in enumerate(lines):
+        folded = _fold_accents(line).upper()
+        if not is_label(folded):
+            continue
+        # 1) Valeur en ligne, après un séparateur (: ou -), format ancienne carte.
+        inline = re.split(r"[:\-]", line, maxsplit=1)
+        if len(inline) == 2:
+            value = _looks_like_name_value(inline[1])
+            if value:
+                return value
+        # 2) Sinon, la valeur est sur la ligne suivante (format CEDEAO).
+        if i + 1 < len(lines):
+            value = _looks_like_name_value(lines[i + 1])
+            if value:
+                return value
+    return None
+
+
 def validate_nina_card(extracted_text: str) -> dict[str, Any]:
     """
     Valide un document de type carte NINA malienne à partir du texte OCR.
@@ -217,44 +276,18 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
 
     banner_ok = _looks_like_nina_card(raw)
 
-    nom = None
-    prenom = None
-    expiry = None
+    lines = [l.strip() for l in raw.splitlines() if l.strip()]
+    nom = _extract_labeled_value(lines, _is_nom_label)
+    prenom = _extract_labeled_value(lines, _is_prenom_label)
 
-    for raw_line in raw.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if not nom:
-            for pattern in [r"NOM\s*[:\-]?\s*(.+)", r"NOMS?\s*[:\-]?\s*(.+)"]:
-                m = re.search(pattern, line, flags=re.IGNORECASE)
-                if m:
-                    candidate = re.sub(r"\s+", " ", m.group(1)).strip(" :.-")
-                    if candidate:
-                        nom = candidate
-                    break
-        if not prenom:
-            # Tolère les variantes réelles des cartes maliennes : PRENOM, PRENOMS,
-            # PRENOM(S), et leur équivalent accentué PRÉNOM (le É n'est PAS une
-            # simple variation de casse — re.IGNORECASE ne suffit pas seul sans
-            # inclure explicitement le É dans la classe de caractères).
-            m = re.search(r"PR[EÉ]NOM(?:S|\(S\))?\s*[:\-]?\s*(.+)", line, flags=re.IGNORECASE)
-            if m:
-                candidate = re.sub(r"\s+", " ", m.group(1)).strip(" :.-")
-                if candidate:
-                    prenom = candidate
-        if not expiry:
-            label_match = re.search(r"DATE\s+D'?EXPIRATION|EXPIRATION|VALIDITE", line, flags=re.IGNORECASE)
-            if label_match:
-                date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", line)
-                if date_match:
-                    expiry = _parse_date(date_match.group(1))
-                else:
-                    next_line = next((l.strip() for l in raw.splitlines() if l.strip()), "")
-                    if next_line:
-                        date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", next_line)
-                        if date_match:
-                            expiry = _parse_date(date_match.group(1))
+    expiry = None
+    for raw_line in lines:
+        label_match = re.search(r"DATE\s+D'?EXPIRATION|EXPIRATION|EXPIRY|VALIDITE", _fold_accents(raw_line), flags=re.IGNORECASE)
+        if label_match:
+            date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", raw_line)
+            if date_match:
+                expiry = _parse_date(date_match.group(1))
+                break
 
     # Fail-safe explicite : sans NOM et PRÉNOM lisibles, impossible de faire la
     # vérification de cohérence -> on ne peut pas considérer le document valide,

@@ -35,7 +35,6 @@ from .checks import (
     name_similarity,
     read_mrz_verso,
     validate_nina_card,
-    verify_document_consistency,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -120,10 +119,26 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     is_valid_nina = bool(identite_ocr and identite_ocr.get("is_valid_nina") is True)
     is_expired = bool(identite_ocr and identite_ocr.get("is_expired") is True)
 
-    if identite_ocr and not is_valid_nina:
+    # --- Zone MRZ du verso : source de nom la PLUS FIABLE quand elle est lue
+    # (lecture machine + chiffres de contrôle). L'OCR du recto reste utile mais
+    # son extraction dépend du format de carte (ancienne NINA vs CEDEAO). ---
+    mrz_full = " ".join(part for part in [mrz.get("prenom"), mrz.get("nom")] if part).strip() or None
+    mrz_composite_invalid = bool(mrz.get("mrz_found")) and not bool(mrz.get("checks_ok"))
+    if mrz_composite_invalid:
+        checks.append({
+            "code": "verso_mrz_invalide",
+            "label": "Les chiffres de contrôle de la zone MRZ (verso) ne correspondent pas aux données "
+                      "— falsification probable du document.",
+            "severity": "élevé",
+            "score_delta": 90,
+        })
+
+    # Authenticité : bannière NINA/CEDEAO reconnue au recto OU MRZ valide au verso.
+    card_authentic = is_valid_nina or (bool(mrz.get("mrz_found")) and bool(mrz.get("checks_ok")))
+    if identite_ocr and not card_authentic:
         checks.append({
             "code": "piece_identite_non_nina",
-            "label": "La pièce fournie ne ressemble pas à une carte NINA valide "
+            "label": "La pièce fournie ne ressemble pas à une carte d'identité malienne valide "
                       f"({identite_ocr.get('invalid_reason') or 'non déterminé'}).",
             "severity": "élevé",
             "score_delta": 80,
@@ -136,54 +151,39 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             "score_delta": 80,
         })
 
-    # Nom déclaré = prénom ET nom du demandeur (l'un seul ne suffit pas à une
-    # vérification fiable — un ancien bug ne comparait que le prénom).
+    # Nom déclaré = prénom ET nom du demandeur (l'un seul ne suffit pas).
     invoice_name = " ".join(part for part in [payload.applicant.prenom, payload.applicant.nom] if part).strip() or None
-    consistency = verify_document_consistency(nina_data or {}, invoice_name)
+    # Nom de référence de la pièce : MRZ prioritaire (fiable), repli sur OCR recto.
+    recto_full = " ".join(part for part in [(nina_data or {}).get("prenom"), (nina_data or {}).get("nom")] if part).strip() or None
+    ref_name = mrz_full or recto_full
+    ref_source = "la zone MRZ (verso)" if mrz_full else "la pièce d'identité (recto)"
+
+    if not invoice_name:
+        consistency = {"is_consistent": False, "similarity_score": 0, "method": "nom_declare_absent"}
+    elif not ref_name:
+        consistency = {"is_consistent": False, "similarity_score": 0, "method": "nom_piece_illisible"}
+    else:
+        consistency = name_similarity(ref_name, invoice_name)
     if not consistency.get("is_consistent"):
         checks.append({
             "code": "nom_non_concordant",
-            "label": "Le nom déclaré ne correspond pas au nom lu sur la pièce d'identité "
+            "label": f"Le nom déclaré ne correspond pas au nom lu sur {ref_source} "
                       f"(similarité {consistency.get('similarity_score', 0)}%).",
             "severity": "élevé",
             "score_delta": 60,
         })
 
-    # --- Verso (zone MRZ) : chiffres de contrôle + croisement des noms. ---
-    # Fail-safe : l'absence de MRZ lisible (photo verso imparfaite) n'entraîne
-    # PAS de rejet à elle seule — seul un signal AVÉRÉ (contrôle invalide, ou
-    # noms qui se contredisent) est traité comme une preuve de fraude.
-    mrz_composite_invalid = False
+    # Croisement recto ↔ MRZ : signal de fraude UNIQUEMENT si les deux ont été
+    # lus proprement et se contredisent (photo/recto remplacé sur une vraie carte).
     mrz_recto_mismatch = False
-    if mrz.get("mrz_found"):
-        if not mrz.get("checks_ok"):
-            mrz_composite_invalid = True
-            checks.append({
-                "code": "verso_mrz_invalide",
-                "label": "Les chiffres de contrôle de la zone MRZ (verso) ne correspondent pas aux données "
-                          "— falsification probable du document.",
-                "severity": "élevé",
-                "score_delta": 90,
-            })
-
-        mrz_full = " ".join(part for part in [mrz.get("prenom"), mrz.get("nom")] if part).strip()
-        if mrz_full and nina_data and (nina_data.get("nom") or nina_data.get("prenom")):
-            recto_full = " ".join(part for part in [nina_data.get("prenom"), nina_data.get("nom")] if part).strip()
-            if recto_full and not name_similarity(mrz_full, recto_full)["is_consistent"]:
-                mrz_recto_mismatch = True
-                checks.append({
-                    "code": "verso_recto_non_concordant",
-                    "label": "Le nom lu au verso (zone MRZ) ne correspond pas au nom lu au recto de la pièce.",
-                    "severity": "élevé",
-                    "score_delta": 70,
-                })
-        if mrz_full and invoice_name and not name_similarity(mrz_full, invoice_name)["is_consistent"]:
-            checks.append({
-                "code": "nom_non_concordant_mrz",
-                "label": "Le nom déclaré ne correspond pas au nom lu dans la zone MRZ (verso).",
-                "severity": "élevé",
-                "score_delta": 60,
-            })
+    if mrz_full and recto_full and not name_similarity(mrz_full, recto_full)["is_consistent"]:
+        mrz_recto_mismatch = True
+        checks.append({
+            "code": "verso_recto_non_concordant",
+            "label": "Le nom lu au verso (zone MRZ) ne correspond pas au nom lu au recto de la pièce.",
+            "severity": "élevé",
+            "score_delta": 70,
+        })
 
     blur_score = identite_ocr.get("blur_score") if identite_ocr else None
     is_blurry = blur_score is not None and blur_score < BLUR_THRESHOLD
@@ -191,8 +191,8 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     # --- Décision déterministe : un signal fort et avéré impose REJECT,
     # indépendamment du score agrégé (qui ne sert qu'à l'indicateur global). ---
     reject_reasons: list[str] = []
-    if identite_ocr and not is_valid_nina:
-        reject_reasons.append("pièce d'identité non reconnue comme carte NINA valide")
+    if identite_ocr and not card_authentic:
+        reject_reasons.append("pièce d'identité non reconnue comme carte d'identité malienne valide")
     if is_expired:
         reject_reasons.append("pièce d'identité expirée")
     if not consistency.get("is_consistent"):
@@ -203,8 +203,6 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         reject_reasons.append("zone MRZ du verso invalide (chiffres de contrôle incohérents)")
     if mrz_recto_mismatch:
         reject_reasons.append("nom du verso (MRZ) non concordant avec le nom du recto")
-    if any(c["code"] == "nom_non_concordant_mrz" for c in checks):
-        reject_reasons.append("nom déclaré non concordant avec la zone MRZ du verso")
 
     if reject_reasons:
         recommendation = "REJECT"
@@ -214,7 +212,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         recommendation = "APPROVE"
 
     quality_points = 0 if is_blurry else 20
-    authenticity_points = 40 if is_valid_nina and not is_expired else 0
+    authenticity_points = 40 if card_authentic and not is_expired else 0
     consistency_points = 40 if consistency.get("is_consistent") else 0
     mrz_bonus = 10 if mrz.get("mrz_found") and mrz.get("checks_ok") and not mrz_recto_mismatch else 0
     global_trust_score = min(100, quality_points + authenticity_points + consistency_points + mrz_bonus)
