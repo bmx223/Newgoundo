@@ -668,6 +668,55 @@ alter table public.demandes_immatriculation add column if not exists motif_rejet
 alter table public.demandes_immatriculation add column if not exists analyzed_at timestamptz;
 create index if not exists demandes_immat_dochashes_idx on public.demandes_immatriculation using gin (doc_hashes);
 
+-- VERROU : les champs de décision/paiement/analyse ne sont modifiables ni par le
+-- citoyen ni (pour le paiement) par les agents. Seul le système (service_role,
+-- appelé par les Edge Functions, auth.uid() null) peut les écrire. Ferme la faille
+-- audit du 2026-06-30 : le client pouvait auparavant réécrire sa propre décision
+-- (statut/risk_*) après l'analyse et écraser le verdict serveur.
+create or replace function public.protect_immat_fields()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_staff boolean;
+begin
+  -- service_role / Edge Functions : pas de JWT utilisateur -> autorisé
+  if auth.uid() is null then return new; end if;
+
+  select exists (
+    select 1 from public.profiles p where p.id = auth.uid()
+      and (p.role = 'admin' or (p.role = 'agent' and p.institution_id = 'immatriculation'))
+  ) into v_staff;
+
+  -- Personne (même staff) ne modifie le paiement via l'API : réservé au système
+  -- (webhook paiement-immatriculation, qui applique lui-même le verrou fail-safe).
+  if new.statut_paiement is distinct from old.statut_paiement
+     or new.paiement_ref is distinct from old.paiement_ref
+     or new.paid_at is distinct from old.paid_at then
+    raise exception 'PROTECTION: le statut de paiement ne peut être modifié que par le système';
+  end if;
+
+  if not v_staff then
+    -- Citoyen : ne peut toucher ni à la décision ni aux champs d'analyse.
+    if new.statut is distinct from old.statut
+       or new.motif_rejet is distinct from old.motif_rejet
+       or new.risk_score is distinct from old.risk_score
+       or new.risk_level is distinct from old.risk_level
+       or new.risk_flags is distinct from old.risk_flags
+       or new.doc_hashes is distinct from old.doc_hashes
+       or new.extracted_data is distinct from old.extracted_data
+       or new.ai_recommendation is distinct from old.ai_recommendation
+       or new.ai_flags is distinct from old.ai_flags
+       or new.analyzed_at is distinct from old.analyzed_at then
+      raise exception 'PROTECTION: modification de champs réservés au traitement';
+    end if;
+  end if;
+
+  return new;
+end $$;
+revoke execute on function public.protect_immat_fields() from public, anon, authenticated;
+
+drop trigger if exists trg_protect_immat_fields on public.demandes_immatriculation;
+create trigger trg_protect_immat_fields before update on public.demandes_immatriculation
+  for each row execute function public.protect_immat_fields();
+
 -- Déclenche l'Edge Function `analyze-immatriculation` quand les documents sont déposés.
 create or replace function public.trigger_immat_analysis()
 returns trigger language plpgsql security definer set search_path = public, net as $$

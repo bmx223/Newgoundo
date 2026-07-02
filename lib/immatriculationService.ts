@@ -216,6 +216,31 @@ async function triggerImmatAnalysis(demandeId: string): Promise<ImmatAnalysisRes
   }
 }
 
+/**
+ * Décision affichée à l'utilisateur, dérivée de l'ÉTAT PERSISTÉ EN BASE
+ * (jamais recalculée côté client). La base est l'unique source de vérité :
+ * l'Edge Function `analyze-immatriculation` (exécutée avec le rôle service,
+ * hors de portée du citoyen) est seule habilitée à écrire `statut`/`motif_rejet`
+ * — un trigger PostgreSQL (`protect_immat_fields`) l'impose au niveau base.
+ */
+export function decisionFromRow(row: DemandeImmat): ImmatDecision {
+  const rejected = String(row.statut || '').toLowerCase().startsWith('rejet');
+  if (rejected) {
+    return {
+      statut: 'rejetée',
+      statut_paiement: 'echoue',
+      requiresReview: true,
+      message: row.motif_rejet || 'Votre demande a été rejetée après vérification des documents.',
+    };
+  }
+  return {
+    statut: 'en attente',
+    statut_paiement: 'en_attente',
+    requiresReview: false,
+    message: 'Votre demande est en attente de paiement pour poursuivre le traitement.',
+  };
+}
+
 export async function submitDemandeImmatriculation(
   input: DemandeImmatInput
 ): Promise<{ tracking: string; demande: DemandeImmat; decision: ImmatDecision }> {
@@ -312,23 +337,24 @@ export async function submitDemandeImmatriculation(
     if (upd) row = upd as DemandeImmat;
   }
 
-  const analysis = await triggerImmatAnalysis(row.id);
-  const decision = analysis ? deriveImmatDecision(analysis) : deriveImmatDecision({ riskScore: 0, riskLevel: 'faible', flags: [] });
+  // L'analyse (barrières anti-fraude) s'exécute et PERSISTE elle-même son verdict
+  // côté serveur (rôle service, hors de portée du client). Le client ne fait
+  // qu'attendre la fin de l'appel puis RELIT l'état persisté — il n'écrit jamais
+  // `statut`/`risk_*` lui-même (un trigger DB l'interdit explicitement pour tout
+  // citoyen : voir `protect_immat_fields`). Ne jamais réintroduire d'écriture
+  // client de ces champs : ce fut la faille exploitée lors de l'audit du
+  // 2026-06-30 (le client pouvait imposer sa propre décision, potentiellement
+  // plus permissive, en écrasant le verdict serveur).
+  await triggerImmatAnalysis(row.id);
 
   const { data: finalRow, error: finalError } = await supabase
     .from('demandes_immatriculation')
-    .update({
-      statut: decision.statut,
-      statut_paiement: decision.statut_paiement,
-      risk_score: analysis ? analysis.riskScore : null,
-      risk_level: analysis ? analysis.riskLevel : null,
-      risk_flags: analysis ? analysis.flags : [],
-    } as any)
-    .eq('id', row.id)
     .select('*')
+    .eq('id', row.id)
     .single();
-
   if (!finalError && finalRow) row = finalRow as DemandeImmat;
+
+  const decision = decisionFromRow(row);
 
   const notificationTitle = decision.requiresReview ? 'Vérification requise' : 'En attente de paiement';
   const notificationBody = decision.requiresReview

@@ -7,9 +7,20 @@ Le score_delta est additionné au score de risque côté Edge Function.
 
 Implémenté ici (fiable, sans modèle commercial) :
 - Netteté (flou) par variance du Laplacien — LE contrôle que le client ne peut pas faire.
-- OCR (Tesseract, français) pour extraire le texte.
-- Présence du nom du demandeur sur la pièce d'identité (cohérence).
+- OCR (EasyOCR si dispo, sinon Tesseract FR) pour extraire le texte.
+- Validation de carte NINA malienne (bannière + champs NOM/PRÉNOM), tolérante
+  à une qualité d'image moyenne (recherche floue de la bannière officielle).
+- Cohérence du nom déclaré vs nom extrait — tolérante aux noms composés
+  maliens (plusieurs prénoms / particules) via token_set_ratio + repli
+  accents/casse, tout en exigeant un recouvrement minimal de mots.
+- Présence du nom du demandeur sur la pièce d'identité (contrôle secondaire).
 - Falsification possible par Error Level Analysis (ELA) — signal conservateur.
+- Hash perceptuel (average-hash, NON haché cryptographiquement) pour permettre
+  une comparaison de similarité (distance de Hamming) entre documents.
+
+Principe de sécurité : en cas de doute (OCR illisible, champs manquants),
+on renvoie systématiquement is_valid_type/is_consistent = False. Le système
+ne doit JAMAIS présumer qu'un document est valide faute de preuve du contraire.
 
 À renforcer plus tard : MRZ (PassportEye), LayoutLM pour les champs structurés,
 détecteurs de falsification profonds, face-match + liveness, anti-réphoto (moiré).
@@ -17,8 +28,9 @@ détecteurs de falsification profonds, face-match + liveness, anti-réphoto (moi
 from __future__ import annotations
 
 import io
-import hashlib
+import logging
 import re
+import unicodedata
 from datetime import date, datetime
 from typing import Any
 
@@ -27,10 +39,29 @@ import numpy as np
 import pytesseract
 from PIL import Image, ImageChops
 from rapidfuzz import fuzz
-from thefuzz import fuzz as tfuzz
+
+logger = logging.getLogger("goundo.checks")
 
 BLUR_THRESHOLD = 100.0   # variance du Laplacien en dessous de laquelle l'image est jugée floue
 ELA_THRESHOLD = 60       # différence max ELA au-delà de laquelle on signale une retouche possible
+
+# Bannière officielle recherchée par correspondance FLOUE (tolérante à l'OCR moyen).
+BANNER_MATCH_THRESHOLD = 82   # rapidfuzz.partial_ratio (0-100)
+NINA_KEYWORDS = [
+    "NINA",
+    "NUMERO D'IDENTIFICATION NATIONAL",
+    "NUMERO IDENTIFICATION NATIONALE",
+    "CARTE D'IDENTITE",
+    "IDENTITE NATIONALE",
+    "CARTE NINA",
+]
+
+# Seuils de cohérence des noms (voir _name_similarity). token_set_ratio est
+# nettement plus tolérant aux noms composés / prénoms multiples maliens que
+# token_sort_ratio seul (qui pénalise les différences de longueur).
+NAME_SORT_THRESHOLD = 85
+NAME_SET_THRESHOLD = 90
+MIN_SHARED_TOKENS = 2  # évite qu'un seul prénom commun (ex. « Amadou ») suffise
 
 LABEL = {
     "identite": "Pièce d'identité",
@@ -51,19 +82,24 @@ def analyze_document(kind: str, content: bytes) -> dict[str, Any]:
 
             pages = convert_from_bytes(content, first_page=1, last_page=1, dpi=200)
             pil = pages[0].convert("RGB")
-        except Exception:
-            return {"text": "", "blur_score": None, "ela_score": None, "is_pdf": True}
+        except Exception as exc:
+            logger.warning("Rendu PDF impossible (%s): %s", kind, exc)
+            return {"text": "", "blur_score": None, "ela_score": None, "perceptual_hash": None, "is_pdf": True}
     else:
         try:
             pil = Image.open(io.BytesIO(content)).convert("RGB")
-        except Exception:
-            return {"text": "", "blur_score": None, "ela_score": None, "is_pdf": False}
+        except Exception as exc:
+            logger.warning("Image illisible (%s): %s", kind, exc)
+            return {"text": "", "blur_score": None, "ela_score": None, "perceptual_hash": None, "is_pdf": False}
 
-    # OCR (français) — priorité à EasyOCR si disponible, sinon Tesseract.
     try:
         text = _ocr_text(pil)
-    except Exception:
+    except Exception as exc:
+        logger.warning("OCR en échec (%s): %s", kind, exc)
         text = ""
+
+    if not text.strip():
+        logger.info("OCR n'a extrait aucun texte pour le document '%s' — champs critiques illisibles.", kind)
 
     # Netteté (uniquement pour les vraies photos, pas les rendus PDF nets par construction)
     blur_score = None
@@ -111,26 +147,78 @@ def _ela_score(pil: Image.Image) -> int:
 
 
 def _perceptual_hash(pil: Image.Image) -> str:
-    """Calcule un hash perceptuel simple sur une image réduite en niveaux de gris."""
+    """
+    Hash perceptuel (average-hash 8x8 = 64 bits), renvoyé en HEXADÉCIMAL BRUT
+    (surtout PAS haché avec SHA-256 : cela détruirait la propriété recherchée —
+    deux images visuellement proches doivent produire des hash proches en
+    distance de Hamming, ce qu'un hash cryptographique interdit par construction
+    du fait de l'effet avalanche). Utilisé pour détecter des quasi-doublons
+    (même photo réencodée/recadrée légèrement) entre documents d'une même demande.
+    """
     thumb = pil.convert('L').resize((8, 8), Image.Resampling.LANCZOS)
     pixels = np.array(thumb, dtype=np.uint8)
     avg = float(pixels.mean())
     bits = ''.join('1' if px >= avg else '0' for px in pixels.flatten())
-    return hashlib.sha256(bits.encode('ascii')).hexdigest()
+    return f"{int(bits, 2):016x}"
+
+
+def hamming_distance_hex(hash_a: str, hash_b: str) -> int | None:
+    """Distance de Hamming entre deux hash hex de même longueur (bits différents)."""
+    try:
+        int_a, int_b = int(hash_a, 16), int(hash_b, 16)
+    except (TypeError, ValueError):
+        return None
+    return bin(int_a ^ int_b).count("1")
+
+
+def _fold_accents(text: str) -> str:
+    """Retire les diacritiques (é→e, ô→o…) pour une comparaison de noms tolérante
+    aux variations de saisie/OCR, sans jamais modifier les valeurs stockées."""
+    normalized = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in normalized if not unicodedata.combining(c))
+
+
+def _looks_like_nina_card(text: str) -> bool:
+    """Détection tolérante (correspondance floue) de la bannière officielle,
+    pour rester robuste face à une qualité d'image moyenne (OCR imparfait)."""
+    normalized = re.sub(r"\s+", " ", _fold_accents(text or "")).strip().upper()
+    if not normalized:
+        return False
+    has_republique = fuzz.partial_ratio("REPUBLIQUE DU MALI", normalized) >= BANNER_MATCH_THRESHOLD
+    has_nina = any(
+        fuzz.partial_ratio(_fold_accents(keyword).upper(), normalized) >= BANNER_MATCH_THRESHOLD
+        for keyword in NINA_KEYWORDS
+    )
+    return has_republique and has_nina
 
 
 def validate_nina_card(extracted_text: str) -> dict[str, Any]:
-    """Valide un document de type carte NINA malienne à partir du texte OCR."""
-    normalized = re.sub(r"\s+", " ", (extracted_text or "")).strip().upper()
-    has_republique = "REPUBLIQUE DU MALI" in normalized
-    has_nina = "NINA" in normalized or "NUMERO D'IDENTIFICATION NATIONAL" in normalized
-    is_valid_type = has_republique and has_nina
+    """
+    Valide un document de type carte NINA malienne à partir du texte OCR.
+
+    Principe fail-safe : si l'OCR ne parvient pas à lire la bannière officielle
+    OU les champs NOM/PRÉNOM, `is_valid_type` est explicitement `False` — on ne
+    présume jamais la validité d'un document faute de preuve suffisante.
+    """
+    raw = extracted_text or ""
+    normalized = re.sub(r"\s+", " ", _fold_accents(raw)).strip().upper()
+
+    if not normalized:
+        logger.warning("validate_nina_card: texte OCR vide -> is_valid_type=False (fail-safe)")
+        return {
+            "is_valid_type": False,
+            "is_expired": None,
+            "extracted_data": {"nom": None, "prenom": None, "expiry": None},
+            "reason": "ocr_vide",
+        }
+
+    banner_ok = _looks_like_nina_card(raw)
 
     nom = None
     prenom = None
     expiry = None
 
-    for raw_line in (extracted_text or "").splitlines():
+    for raw_line in raw.splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -138,14 +226,20 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
             for pattern in [r"NOM\s*[:\-]?\s*(.+)", r"NOMS?\s*[:\-]?\s*(.+)"]:
                 m = re.search(pattern, line, flags=re.IGNORECASE)
                 if m:
-                    nom = m.group(1).strip(" :.-")
+                    candidate = re.sub(r"\s+", " ", m.group(1)).strip(" :.-")
+                    if candidate:
+                        nom = candidate
                     break
         if not prenom:
-            for pattern in [r"PRENOMS?\s*[:\-]?\s*(.+)", r"PRENOM\s*[:\-]?\s*(.+)"]:
-                m = re.search(pattern, line, flags=re.IGNORECASE)
-                if m:
-                    prenom = m.group(1).strip(" :.-")
-                    break
+            # Tolère les variantes réelles des cartes maliennes : PRENOM, PRENOMS,
+            # PRENOM(S), et leur équivalent accentué PRÉNOM (le É n'est PAS une
+            # simple variation de casse — re.IGNORECASE ne suffit pas seul sans
+            # inclure explicitement le É dans la classe de caractères).
+            m = re.search(r"PR[EÉ]NOM(?:S|\(S\))?\s*[:\-]?\s*(.+)", line, flags=re.IGNORECASE)
+            if m:
+                candidate = re.sub(r"\s+", " ", m.group(1)).strip(" :.-")
+                if candidate:
+                    prenom = candidate
         if not expiry:
             label_match = re.search(r"DATE\s+D'?EXPIRATION|EXPIRATION|VALIDITE", line, flags=re.IGNORECASE)
             if label_match:
@@ -153,11 +247,28 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
                 if date_match:
                     expiry = _parse_date(date_match.group(1))
                 else:
-                    next_line = next((l.strip() for l in (extracted_text or "").splitlines() if l.strip()), "")
+                    next_line = next((l.strip() for l in raw.splitlines() if l.strip()), "")
                     if next_line:
                         date_match = re.search(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})", next_line)
                         if date_match:
                             expiry = _parse_date(date_match.group(1))
+
+    # Fail-safe explicite : sans NOM et PRÉNOM lisibles, impossible de faire la
+    # vérification de cohérence -> on ne peut pas considérer le document valide,
+    # même si la bannière officielle a été détectée.
+    has_critical_fields = bool(nom) and bool(prenom)
+    is_valid_type = banner_ok and has_critical_fields
+    reason = None
+    if not banner_ok:
+        reason = "banniere_non_detectee"
+    elif not has_critical_fields:
+        reason = "champs_nom_prenom_illisibles"
+
+    if not is_valid_type:
+        logger.warning(
+            "validate_nina_card: document jugé invalide (banniere_ok=%s, nom=%r, prenom=%r) motif=%s",
+            banner_ok, nom, prenom, reason,
+        )
 
     expiry_text = expiry.isoformat() if isinstance(expiry, date) else None
     is_expired = bool(expiry and isinstance(expiry, date) and expiry < date.today())
@@ -170,6 +281,7 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
             "prenom": prenom,
             "expiry": expiry_text,
         },
+        "reason": reason,
     }
 
 
@@ -183,20 +295,60 @@ def _parse_date(value: str) -> date | None:
     return None
 
 
+def _name_similarity(name_a: str, name_b: str) -> dict[str, Any]:
+    """
+    Compare deux noms de façon tolérante aux noms composés maliens (plusieurs
+    prénoms, particules) : on combine token_sort_ratio (ordre des mots) et
+    token_set_ratio (tolère qu'un nom soit un sous-ensemble de mots de l'autre,
+    ex. « Amadou Traoré » vs « Amadou Oumar Traoré »), sur des chaînes sans
+    accents/casse. Un recouvrement minimal de MOTS COMMUNS est exigé pour
+    empêcher qu'un seul prénom partagé (très fréquent) ne suffise à valider
+    une identité dont le NOM DE FAMILLE diffère réellement.
+    """
+    a = _fold_accents(name_a).lower().strip()
+    b = _fold_accents(name_b).lower().strip()
+    if not a or not b:
+        return {"is_consistent": False, "similarity_score": 0, "method": "champs_vides"}
+
+    tokens_a = set(t for t in re.split(r"\s+", a) if len(t) > 1)
+    tokens_b = set(t for t in re.split(r"\s+", b) if len(t) > 1)
+    shared = tokens_a & tokens_b
+
+    sort_score = fuzz.token_sort_ratio(a, b)
+    set_score = fuzz.token_set_ratio(a, b)
+
+    consistent = (sort_score >= NAME_SORT_THRESHOLD) or (
+        set_score >= NAME_SET_THRESHOLD and len(shared) >= min(MIN_SHARED_TOKENS, len(tokens_a), len(tokens_b))
+    )
+
+    return {
+        "is_consistent": consistent,
+        "similarity_score": max(sort_score, set_score),
+        "sort_score": sort_score,
+        "set_score": set_score,
+        "shared_tokens": len(shared),
+        "method": "token_set" if set_score >= sort_score else "token_sort",
+    }
+
+
 def verify_document_consistency(nina_data: dict[str, Any], invoice_name: str | None) -> dict[str, Any]:
-    """Compare le nom extrait de la carte NINA avec un nom fourni (facture ou saisie)."""
-    if not invoice_name:
-        return {"is_consistent": False, "similarity_score": 0}
+    """Compare le nom extrait de la carte NINA avec le nom déclaré par le demandeur."""
+    if not invoice_name or not invoice_name.strip():
+        logger.warning("verify_document_consistency: aucun nom déclaré fourni -> is_consistent=False (fail-safe)")
+        return {"is_consistent": False, "similarity_score": 0, "method": "nom_declare_absent"}
 
     nina_full = " ".join(part for part in [nina_data.get("prenom"), nina_data.get("nom")] if part).strip()
     if not nina_full:
-        return {"is_consistent": False, "similarity_score": 0}
+        logger.warning("verify_document_consistency: nom illisible sur la pièce -> is_consistent=False (fail-safe)")
+        return {"is_consistent": False, "similarity_score": 0, "method": "nom_piece_illisible"}
 
-    similarity = tfuzz.token_sort_ratio(nina_full, invoice_name)
-    return {
-        "is_consistent": similarity >= 80,
-        "similarity_score": similarity,
-    }
+    result = _name_similarity(nina_full, invoice_name)
+    if not result["is_consistent"]:
+        logger.warning(
+            "verify_document_consistency: NOM NON CONCORDANT — carte=%r declare=%r sort=%s set=%s partages=%s",
+            nina_full, invoice_name, result.get("sort_score"), result.get("set_score"), result.get("shared_tokens"),
+        )
+    return result
 
 
 def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:
@@ -214,16 +366,18 @@ def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:
                 "score_delta": 30,
             })
 
-    # 2) Le nom du demandeur figure-t-il sur la pièce d'identité ?
+    # 2) Le nom du demandeur figure-t-il sur la pièce d'identité ? (contrôle
+    # secondaire, plus permissif que verify_document_consistency — celui-ci
+    # reste la barrière primaire de cohérence des noms.)
     idr = per_doc.get("identite")
     full = f"{applicant.get('prenom', '')} {applicant.get('nom', '')}".strip()
     nom = (applicant.get("nom") or "").strip()
     if idr and full:
-        text = (idr.get("text") or "").lower()
+        text = _fold_accents(idr.get("text") or "").lower()
         if text.strip():
-            score_full = fuzz.partial_ratio(full.lower(), text)
-            score_nom = fuzz.partial_ratio(nom.lower(), text) if nom else 0
-            if score_full < 70 and score_nom < 80:
+            score_full = fuzz.partial_ratio(_fold_accents(full).lower(), text)
+            score_nom = fuzz.partial_ratio(_fold_accents(nom).lower(), text) if nom else 0
+            if score_full < 75 and score_nom < 85:
                 checks.append({
                     "code": "nom_absent_piece",
                     "label": "Le nom du demandeur ne figure pas clairement sur la pièce d'identité",
@@ -241,5 +395,25 @@ def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:
                 "severity": "moyen",
                 "score_delta": 35,
             })
+
+    # 4) Quasi-doublons entre documents de LA MÊME demande (photo identique
+    # réencodée/recadrée servant pour deux pièces différentes) — le SHA-256
+    # exact côté Edge Function ne détecte que les fichiers BYTE-À-BYTE identiques.
+    HAMMING_NEAR_DUP = 6  # sur 64 bits ; <=6 bits de différence = quasi-identique
+    kinds = list(per_doc.keys())
+    for i in range(len(kinds)):
+        for j in range(i + 1, len(kinds)):
+            ha = per_doc[kinds[i]].get("perceptual_hash")
+            hb = per_doc[kinds[j]].get("perceptual_hash")
+            if not ha or not hb:
+                continue
+            dist = hamming_distance_hex(ha, hb)
+            if dist is not None and dist <= HAMMING_NEAR_DUP:
+                checks.append({
+                    "code": "documents_visuellement_identiques",
+                    "label": f"{LABEL.get(kinds[i], kinds[i])} et {LABEL.get(kinds[j], kinds[j])} semblent être la même photo (distance {dist}/64)",
+                    "severity": "élevé",
+                    "score_delta": 70,
+                })
 
     return checks

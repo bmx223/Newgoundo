@@ -98,11 +98,20 @@ export default function ImmatriculationScreen() {
     setPieceIdentite(null); setResidence(null); setPropriete(null); setDmc(null);
   };
 
-  const payer = () =>
+  // Défense en profondeur : même si le bouton ne devrait être rendu que pour
+  // une demande non rejetée (voir JSX plus bas), on revalide ici — le vrai
+  // verrou reste de toute façon côté serveur (webhook paiement-immatriculation
+  // refuse toute confirmation sur une demande 'rejetée' ou jamais analysée).
+  const payer = (d: DemandeImmat) => {
+    if (String(d.statut || '').toLowerCase().startsWith('rejet')) {
+      notify('Paiement impossible', d.motif_rejet || 'Cette demande a été rejetée après vérification des documents. Le paiement ne peut pas être effectué.');
+      return;
+    }
     notify(
       'Paiement — Trésor Pay',
       `Le paiement de ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA via Trésor Pay sera bientôt disponible. Une fois payée, votre demande sera transmise au service pour traitement.`
     );
+  };
 
   const pickDoc = async (setter: (d: PickedDoc) => void) => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -241,7 +250,7 @@ export default function ImmatriculationScreen() {
                     <Text style={styles.rejectionReason}>{d.motif_rejet || 'La demande a été refusée pour des raisons de vérification.'}</Text>
                   </View>
                 ) : d.statut_paiement !== 'paye' ? (
-                  <TouchableOpacity style={styles.payBtn} onPress={payer} accessibilityRole="button">
+                  <TouchableOpacity style={styles.payBtn} onPress={() => payer(d)} accessibilityRole="button">
                     <Text style={styles.payBtnText}>💳  Payer {IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA</Text>
                   </TouchableOpacity>
                 ) : null}

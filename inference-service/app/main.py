@@ -4,23 +4,36 @@ GOUNDO — Service d'inférence documentaire (Phase 1b).
 Implémente le contrat `POST /v1/analyze` appelé par l'Edge Function
 `analyze-immatriculation`. Télécharge les documents via leurs URLs signées,
 exécute l'OCR + les contrôles (flou, cohérence du nom, falsification), et
-renvoie `{ "ocr": {...}, "checks": [...] }`. Le service N'ÉCRIT PAS en base.
+renvoie `{ "ocr": {...}, "checks": [...], "recommendation": ... }`.
+Le service N'ÉCRIT PAS en base.
 
 Démarrage : `uvicorn app.main:app --host 0.0.0.0 --port 8080`
 Sécurité : si la variable d'env INFERENCE_SECRET est définie, l'en-tête
 `x-inference-secret` doit correspondre.
+
+Principe de décision : `recommendation` est calculée par des RÈGLES
+DÉTERMINISTES (pas seulement un score agrégé) — un signal fort isolé
+(pièce non-NINA, expirée, ou nom non concordant) impose REJECT, même si
+d'autres critères (netteté...) sont bons. Un score agrégé seul pourrait
+diluer une fraude évidente derrière une bonne moyenne ; ce n'est pas
+acceptable ici. `global_trust_score` (0-100, haut = fiable) reste fourni
+à titre indicatif pour le tableau de bord agent.
 """
 from __future__ import annotations
 
+import logging
 import os
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from .checks import analyze_document, cross_checks, validate_nina_card, verify_document_consistency
+from .checks import BLUR_THRESHOLD, analyze_document, cross_checks, validate_nina_card, verify_document_consistency
 
-app = FastAPI(title="GOUNDO Inference", version="1.0")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("goundo.inference")
+
+app = FastAPI(title="GOUNDO Inference", version="1.1")
 INFERENCE_SECRET = os.environ.get("INFERENCE_SECRET")
 
 
@@ -55,6 +68,12 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     per_doc: dict[str, dict] = {}
     ocr: dict[str, dict] = {}
     nina_data: dict[str, object] | None = None
+    nina_validation: dict[str, object] = {
+        "is_valid_type": False,
+        "is_expired": None,
+        "extracted_data": {"nom": None, "prenom": None, "expiry": None},
+        "reason": "document_non_fourni",
+    }
 
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         for doc in payload.documents:
@@ -62,50 +81,100 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
                 resp = await client.get(doc.signed_url)
                 resp.raise_for_status()
                 content = resp.content
-            except Exception:
+            except Exception as exc:
+                logger.error("demande=%s document=%s: téléchargement impossible (%s)", payload.demande_id, doc.kind, exc)
                 continue
+
             res = analyze_document(doc.kind, content)
             per_doc[doc.kind] = res
-            nina_validation = validate_nina_card(res.get("text") or "") if doc.kind == "identite" else {
-                "is_valid_type": None,
-                "is_expired": None,
-                "extracted_data": {"nom": None, "prenom": None, "expiry": None},
-            }
+
             if doc.kind == "identite":
+                nina_validation = validate_nina_card(res.get("text") or "")
                 nina_data = nina_validation.get("extracted_data", {})
+
             ocr[doc.kind] = {
                 "texte": (res.get("text") or "")[:600],
                 "blur_score": res.get("blur_score"),
                 "phash": res.get("perceptual_hash"),
-                "is_valid_nina": nina_validation.get("is_valid_type"),
-                "extracted_data": nina_validation.get("extracted_data", {}),
-                "is_expired": nina_validation.get("is_expired"),
+                "is_valid_nina": nina_validation.get("is_valid_type") if doc.kind == "identite" else None,
+                "extracted_data": nina_validation.get("extracted_data", {}) if doc.kind == "identite" else None,
+                "is_expired": nina_validation.get("is_expired") if doc.kind == "identite" else None,
+                "invalid_reason": nina_validation.get("reason") if doc.kind == "identite" else None,
             }
 
     checks = cross_checks(per_doc, payload.applicant.model_dump())
-    invoice_name = payload.applicant.prenom or payload.applicant.nom or None
+
+    identite_ocr = ocr.get("identite")
+    is_valid_nina = bool(identite_ocr and identite_ocr.get("is_valid_nina") is True)
+    is_expired = bool(identite_ocr and identite_ocr.get("is_expired") is True)
+
+    if identite_ocr and not is_valid_nina:
+        checks.append({
+            "code": "piece_identite_non_nina",
+            "label": "La pièce fournie ne ressemble pas à une carte NINA valide "
+                      f"({identite_ocr.get('invalid_reason') or 'non déterminé'}).",
+            "severity": "élevé",
+            "score_delta": 80,
+        })
+    if is_expired:
+        checks.append({
+            "code": "piece_identite_expiree",
+            "label": "La pièce d'identité fournie est expirée.",
+            "severity": "élevé",
+            "score_delta": 80,
+        })
+
+    # Nom déclaré = prénom ET nom du demandeur (l'un seul ne suffit pas à une
+    # vérification fiable — un ancien bug ne comparait que le prénom).
+    invoice_name = " ".join(part for part in [payload.applicant.prenom, payload.applicant.nom] if part).strip() or None
     consistency = verify_document_consistency(nina_data or {}, invoice_name)
+    if not consistency.get("is_consistent"):
+        checks.append({
+            "code": "nom_non_concordant",
+            "label": "Le nom déclaré ne correspond pas au nom lu sur la pièce d'identité "
+                      f"(similarité {consistency.get('similarity_score', 0)}%).",
+            "severity": "élevé",
+            "score_delta": 60,
+        })
 
-    blur_score = None
-    if ocr.get("identite"):
-        blur_score = ocr["identite"].get("blur_score")
+    blur_score = identite_ocr.get("blur_score") if identite_ocr else None
+    is_blurry = blur_score is not None and blur_score < BLUR_THRESHOLD
 
-    quality_points = 20 if blur_score is not None and blur_score > 100 else 0
-    authenticity_points = 40 if ocr.get("identite", {}).get("is_valid_nina") and not ocr.get("identite", {}).get("is_expired") else 0
+    # --- Décision déterministe : un signal fort et avéré impose REJECT,
+    # indépendamment du score agrégé (qui ne sert qu'à l'indicateur global). ---
+    reject_reasons: list[str] = []
+    if identite_ocr and not is_valid_nina:
+        reject_reasons.append("pièce d'identité non reconnue comme carte NINA valide")
+    if is_expired:
+        reject_reasons.append("pièce d'identité expirée")
+    if not consistency.get("is_consistent"):
+        reject_reasons.append("nom déclaré non concordant avec la pièce d'identité")
+    if any(c["code"] == "documents_visuellement_identiques" for c in checks):
+        reject_reasons.append("documents visuellement identiques fournis pour des pièces différentes")
+
+    if reject_reasons:
+        recommendation = "REJECT"
+    elif is_blurry:
+        recommendation = "REVIEW"
+    else:
+        recommendation = "APPROVE"
+
+    quality_points = 0 if is_blurry else 20
+    authenticity_points = 40 if is_valid_nina and not is_expired else 0
     consistency_points = 40 if consistency.get("is_consistent") else 0
     global_trust_score = quality_points + authenticity_points + consistency_points
 
-    if global_trust_score > 85:
-        recommendation = "APPROVE"
-    elif 50 <= global_trust_score <= 85:
-        recommendation = "REVIEW"
-    else:
-        recommendation = "REJECT"
+    logger.info(
+        "demande=%s recommendation=%s trust_score=%s valid_nina=%s expired=%s consistent=%s reasons=%s",
+        payload.demande_id, recommendation, global_trust_score, is_valid_nina, is_expired,
+        consistency.get("is_consistent"), reject_reasons,
+    )
 
     return {
         "ocr": ocr,
         "checks": checks,
         "global_trust_score": global_trust_score,
         "recommendation": recommendation,
+        "reject_reasons": reject_reasons,
         "consistency": consistency,
     }
