@@ -346,10 +346,10 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <GuidedIdDocField variant="recto" label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
-        <GuidedIdDocField variant="verso" label="Pièce d'identité — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+        <GuidedCapture illustration={<IdCardExample variant="recto" />} label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <GuidedCapture illustration={<IdCardExample variant="verso" />} label="Pièce d'identité — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
-        <DocField label="Justificatif de propriété *" hint="Facture d'achat ou vignette de l'année en cours" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
+        <GuidedCapture illustration={<VignetteExample />} label="Justificatif de propriété *" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 
         <Text style={styles.section}>Déclaration de Mise en Circulation (DMC)</Text>
         <TouchableOpacity style={styles.dmcDownload} onPress={() => Linking.openURL(DMC_TEMPLATE_URL).catch(() => {})}>
@@ -485,18 +485,42 @@ const CardFieldRow = ({ label, width }: { label: string; width: `${number}%` }) 
   );
 };
 
+// Schéma illustré de la vignette municipale (Mairie du District de Bamako) —
+// ou facture d'achat, acceptée en alternative pour ce même champ. Comme pour
+// la carte d'identité : peu de texte, zones visuelles claires.
+const VignetteExample = () => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.cardExample}>
+      <View style={[styles.cardExampleFrame, { aspectRatio: 1.7 }]}>
+        <View style={styles.vignetteTop}>
+          <View style={styles.vignetteYearBox}>
+            <Text style={styles.vignetteYearText}>20••</Text>
+          </View>
+          <Text style={styles.vignetteTitle} numberOfLines={1}>VIGNETTE</Text>
+        </View>
+        <View style={styles.cardExampleFields}>
+          <CardFieldRow label="N° ENGIN" width="80%" />
+        </View>
+      </View>
+      <Text style={styles.cardExampleCaption}>👆 L'année en cours et le numéro du véhicule bien lisibles</Text>
+    </View>
+  );
+};
+
 // Bloc guidé regroupant DANS UN SEUL cadre : le schéma d'exemple (aperçu),
 // le libellé, puis le bouton de téléversement (ou le fichier choisi). Pensé
 // pour un public peu lettré : tout ce qui concerne une même photo est réuni
 // visuellement, on ne se perd pas entre un exemple et un bouton séparés.
-const GuidedIdDocField = ({
-  variant,
+const GuidedCapture = ({
+  illustration,
   label,
   doc,
   onPick,
   onClear,
 }: {
-  variant: 'recto' | 'verso';
+  illustration: React.ReactNode;
   label: string;
   doc: PickedDoc | null;
   onPick: () => void;
@@ -506,7 +530,7 @@ const GuidedIdDocField = ({
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
   return (
     <View style={styles.guidedBlock}>
-      <IdCardExample variant={variant} />
+      {illustration}
       <Text style={styles.guidedLabel}>{label}</Text>
       {doc ? (
         <View style={styles.docSelected}>
@@ -648,6 +672,17 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     cardExampleMrzLine: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 9, color: colors.primaryDark, letterSpacing: 0.5 },
     cardExampleCaption: { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: 6, paddingHorizontal: spacing.sm },
+    vignetteTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
+    vignetteYearBox: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.sm,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+    },
+    vignetteYearText: { fontSize: 14, fontWeight: '800', color: colors.text },
+    vignetteTitle: { flex: 1, fontSize: 15, fontWeight: '800', color: colors.danger, textAlign: 'center' },
     guidedBlock: {
       backgroundColor: colors.surface,
       borderWidth: 1,
