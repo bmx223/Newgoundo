@@ -324,8 +324,8 @@ export default function ImmatriculationScreen() {
         </View>
 
         <Text style={styles.section}>Informations du demandeur</Text>
-        <Labeled label="Nom *"><TextInput style={styles.input} value={nom} onChangeText={setNom} placeholder="Ex. Traoré" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Prénom *"><TextInput style={styles.input} value={prenom} onChangeText={setPrenom} placeholder="Ex. Amadou" placeholderTextColor={colors.textFaint} /></Labeled>
+        <Labeled label="Nom *"><TextInput style={styles.input} value={nom} onChangeText={setNom} placeholder="Ex. Traoré" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Téléphone *"><TextInput style={styles.input} value={telephone} onChangeText={setTelephone} keyboardType="phone-pad" placeholder="Ex. +223 70 00 00 00" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Adresse à Bamako *"><TextInput style={[styles.input, styles.area]} value={adresse} onChangeText={setAdresse} placeholder="Quartier, rue, porte…" placeholderTextColor={colors.textFaint} multiline textAlignVertical="top" /></Labeled>
 
