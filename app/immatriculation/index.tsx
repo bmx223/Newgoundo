@@ -197,10 +197,17 @@ export default function ImmatriculationScreen() {
         dmc,
       });
       setFeedback(getImmatSubmissionFeedback({ decision }));
-      notify(
-        'Demande enregistrée',
-        `N° de suivi : ${tracking}\n\nProchaine étape : payer ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA pour transmettre votre demande au service.`
-      );
+      if (decision.statut === 'rejetée') {
+        notify(
+          'Demande rejetée',
+          `N° de suivi : ${tracking}\n\n${decision.message}`
+        );
+      } else {
+        notify(
+          'Demande enregistrée',
+          `N° de suivi : ${tracking}\n\nProchaine étape : payer ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA pour transmettre votre demande au service.`
+        );
+      }
       resetForm();
       setMode('list');
       setLoading(true);
