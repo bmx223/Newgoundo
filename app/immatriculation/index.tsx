@@ -346,10 +346,8 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <IdCardExample variant="recto" />
-        <DocField label="Pièce d'identité — recto *" hint="La face avec votre photo" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
-        <IdCardExample variant="verso" />
-        <DocField label="Pièce d'identité — verso *" hint="La face avec la bande de texte" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+        <GuidedIdDocField variant="recto" label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <GuidedIdDocField variant="verso" label="Pièce d'identité — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <DocField label="Justificatif de propriété *" hint="Facture d'achat ou vignette de l'année en cours" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 
@@ -487,6 +485,49 @@ const CardFieldRow = ({ label, width }: { label: string; width: `${number}%` }) 
   );
 };
 
+// Bloc guidé regroupant DANS UN SEUL cadre : le schéma d'exemple (aperçu),
+// le libellé, puis le bouton de téléversement (ou le fichier choisi). Pensé
+// pour un public peu lettré : tout ce qui concerne une même photo est réuni
+// visuellement, on ne se perd pas entre un exemple et un bouton séparés.
+const GuidedIdDocField = ({
+  variant,
+  label,
+  doc,
+  onPick,
+  onClear,
+}: {
+  variant: 'recto' | 'verso';
+  label: string;
+  doc: PickedDoc | null;
+  onPick: () => void;
+  onClear: () => void;
+}) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.guidedBlock}>
+      <IdCardExample variant={variant} />
+      <Text style={styles.guidedLabel}>{label}</Text>
+      {doc ? (
+        <View style={styles.docSelected}>
+          <Text style={styles.docIcon}>🖼️</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.docName} numberOfLines={1}>Photo ajoutée ✓</Text>
+            {doc.size ? <Text style={styles.docSize}>{fmtSize(doc.size)}</Text> : null}
+          </View>
+          <TouchableOpacity onPress={onClear} accessibilityRole="button" accessibilityLabel="Retirer la photo">
+            <Text style={styles.docRemove}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TouchableOpacity style={styles.guidedPickBtn} onPress={onPick} accessibilityRole="button" accessibilityLabel={`Prendre la photo : ${label}`}>
+          <Text style={styles.guidedPickBtnText}>📷  Prendre la photo</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+};
+
 const makeStyles = (colors: Palette, typography: Typography) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
@@ -607,6 +648,23 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     cardExampleMrzLine: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 9, color: colors.primaryDark, letterSpacing: 0.5 },
     cardExampleCaption: { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: 6, paddingHorizontal: spacing.sm },
+    guidedBlock: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.xl,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+      ...shadows.sm,
+    },
+    guidedLabel: { fontSize: 15, fontWeight: '800', color: colors.text, textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.sm },
+    guidedPickBtn: {
+      backgroundColor: colors.primary,
+      borderRadius: radius.lg,
+      paddingVertical: spacing.lg,
+      alignItems: 'center',
+    },
+    guidedPickBtnText: { color: colors.white, fontSize: 16, fontWeight: '800' },
     captureGuideFrame: {
       borderWidth: 1.5,
       borderColor: colors.primary,
