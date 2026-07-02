@@ -5,7 +5,7 @@
  * et signée), avec validation stricte des fichiers (PDF/PNG/JPG, ≤ 5 Mo).
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking } from 'react-native';
+import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking, Modal } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -78,6 +78,7 @@ export default function ImmatriculationScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [feedback, setFeedback] = useState<ReturnType<typeof getImmatSubmissionFeedback>>(null);
+  const [guideVisible, setGuideVisible] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -331,13 +332,9 @@ export default function ImmatriculationScreen() {
 
         <Text style={styles.section}>Documents à joindre</Text>
         <Text style={styles.docHint}>Formats acceptés : PNG ou JPG · taille max 5 Mo. La capture se fait directement depuis la caméra pour améliorer la qualité.</Text>
-        <View style={styles.captureGuide}>
-          <Text style={styles.captureGuideTitle}>Guide de capture</Text>
-          <View style={styles.captureGuideFrame}>
-            <Text style={styles.captureGuideText}>Placez le document à plat, au centre du cadre, avec les bords visibles.</Text>
-          </View>
-          <Text style={styles.captureGuideHint}>Évitez le flou, l’ombre forte et les photos trop petites.</Text>
-        </View>
+        <TouchableOpacity onPress={() => setGuideVisible(true)} accessibilityRole="button" accessibilityLabel="Voir le guide de capture">
+          <Text style={styles.guideLink}>📖  Voir le guide de capture</Text>
+        </TouchableOpacity>
         {feedback ? (
           <View style={[styles.feedbackBox, feedback.tone === 'warning' ? styles.feedbackWarning : styles.feedbackInfo]}>
             <Text style={styles.feedbackTitle}>{feedback.title}</Text>
@@ -363,6 +360,7 @@ export default function ImmatriculationScreen() {
         </Text>
       </ScrollView>
       )}
+      <CaptureGuideModal visible={guideVisible} onClose={() => setGuideVisible(false)} />
     </SafeAreaView>
   );
 }
@@ -552,6 +550,89 @@ const GuidedCapture = ({
   );
 };
 
+// Petite silhouette de document (photo + lignes de texte), réutilisée dans les
+// exemples ✓/✗ du guide de capture.
+const MiniCard = ({ style }: { style?: object }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={[styles.miniCard, style]}>
+      <View style={styles.miniCardPhoto} />
+      <View style={styles.miniCardLines}>
+        <View style={styles.miniCardLine} />
+        <View style={[styles.miniCardLine, { width: '65%' }]} />
+        <View style={[styles.miniCardLine, { width: '45%' }]} />
+      </View>
+    </View>
+  );
+};
+
+const GuideExample = ({ good, dark, children }: { good: boolean; dark?: boolean; children: React.ReactNode }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.guideExampleBox}>
+      <View style={[styles.guideExampleFrame, dark && styles.guideExampleFrameDark]}>{children}</View>
+      <View style={[styles.guideBadge, good ? styles.guideBadgeGood : styles.guideBadgeBad]}>
+        <Text style={styles.guideBadgeText}>{good ? '✓' : '✗'}</Text>
+      </View>
+    </View>
+  );
+};
+
+const GuideTip = ({ text, children }: { text: string; children: React.ReactNode }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.guideTipSection}>
+      <Text style={styles.guideTipText}>{text}</Text>
+      <View style={styles.guideExamplesRow}>{children}</View>
+    </View>
+  );
+};
+
+// Guide de capture complet, affiché en plein écran uniquement à la demande
+// (lien « Voir le guide »), avec des exemples visuels ✓ / ✗ — pas de texte
+// à lire pour comprendre, juste comparer deux images.
+const CaptureGuideModal = ({ visible, onClose }: { visible: boolean; onClose: () => void }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={styles.guideModalContainer}>
+        <View style={styles.guideModalHeader}>
+          <Text style={styles.guideModalTitle}>Guide de capture</Text>
+          <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Fermer le guide">
+            <Text style={styles.guideModalClose}>✕</Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={styles.guideModalContent}>
+          <View style={styles.guideIntroBox}>
+            <Text style={styles.guideIntroText}>
+              Avant de commencer, assurez-vous que vos photos sont bien nettes, claires et lisibles.
+            </Text>
+          </View>
+
+          <GuideTip text="Prenez la photo dans un endroit bien éclairé. Évitez les zones sombres ou les ombres.">
+            <GuideExample good><MiniCard /></GuideExample>
+            <GuideExample good={false} dark><MiniCard style={{ opacity: 0.35 }} /></GuideExample>
+          </GuideTip>
+
+          <GuideTip text="Posez le document bien à plat sur une surface stable avant de prendre la photo.">
+            <GuideExample good><MiniCard /></GuideExample>
+            <GuideExample good={false}><MiniCard style={{ transform: [{ rotate: '70deg' }] }} /></GuideExample>
+          </GuideTip>
+
+          <GuideTip text="Rapprochez-vous pour bien voir les détails, mais gardez tout le document visible dans le cadre.">
+            <GuideExample good><MiniCard /></GuideExample>
+            <GuideExample good={false}><MiniCard style={{ transform: [{ scale: 1.7 }] }} /></GuideExample>
+          </GuideTip>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+};
+
 const makeStyles = (colors: Palette, typography: Typography) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
@@ -616,15 +697,7 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     area: { minHeight: 70 },
     docHint: { ...typography.label, color: colors.textFaint, marginBottom: spacing.sm },
-    captureGuide: {
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      marginBottom: spacing.md,
-    },
-    captureGuideTitle: { fontSize: 13, fontWeight: '800', color: colors.text, marginBottom: spacing.sm },
+    guideLink: { fontSize: 14, fontWeight: '700', color: colors.primary, marginBottom: spacing.md, textDecorationLine: 'underline' },
     cardExample: { marginBottom: spacing.sm, alignItems: 'center' },
     cardExampleFrame: {
       width: '100%',
@@ -700,17 +773,68 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       alignItems: 'center',
     },
     guidedPickBtnText: { color: colors.white, fontSize: 16, fontWeight: '800' },
-    captureGuideFrame: {
-      borderWidth: 1.5,
-      borderColor: colors.primary,
-      borderStyle: 'dashed',
-      borderRadius: radius.md,
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.md,
-      marginBottom: spacing.sm,
+    miniCard: {
+      width: 90,
+      height: 58,
+      backgroundColor: colors.white,
+      borderRadius: radius.sm,
+      padding: 6,
+      flexDirection: 'row',
+      gap: 5,
+      alignItems: 'center',
     },
-    captureGuideText: { fontSize: 13, lineHeight: 18, color: colors.textMuted },
-    captureGuideHint: { fontSize: 12, lineHeight: 16, color: colors.textFaint },
+    miniCardPhoto: { width: 20, height: 26, backgroundColor: colors.borderStrong, borderRadius: 3 },
+    miniCardLines: { flex: 1, gap: 4 },
+    miniCardLine: { height: 4, borderRadius: 2, backgroundColor: colors.borderStrong, width: '85%' },
+    guideExampleBox: { alignItems: 'center' },
+    guideExampleFrame: {
+      width: 110,
+      height: 78,
+      backgroundColor: colors.background,
+      borderRadius: radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    guideExampleFrameDark: { backgroundColor: colors.text },
+    guideBadge: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: -12,
+      borderWidth: 2,
+      borderColor: colors.white,
+    },
+    guideBadgeGood: { backgroundColor: colors.success },
+    guideBadgeBad: { backgroundColor: colors.danger },
+    guideBadgeText: { color: colors.white, fontSize: 13, fontWeight: '900' },
+    guideTipSection: { marginBottom: spacing.xxl },
+    guideTipText: { fontSize: 15, fontWeight: '700', color: colors.text, lineHeight: 21, marginBottom: spacing.md },
+    guideExamplesRow: { flexDirection: 'row', justifyContent: 'center', gap: spacing.xl },
+    guideModalContainer: { flex: 1, backgroundColor: colors.background },
+    guideModalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    guideModalTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+    guideModalClose: { fontSize: 20, color: colors.textMuted, fontWeight: '700', padding: spacing.sm },
+    guideModalContent: { padding: spacing.xl, paddingBottom: 60 },
+    guideIntroBox: {
+      borderWidth: 1.5,
+      borderColor: colors.warningDark,
+      backgroundColor: colors.warningLight,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.xxl,
+    },
+    guideIntroText: { fontSize: 15, lineHeight: 21, color: colors.warningDark, fontWeight: '600' },
     docFieldHint: { ...typography.label, color: colors.textFaint, marginBottom: 6 },
     docPick: {
       borderWidth: 1.5,
