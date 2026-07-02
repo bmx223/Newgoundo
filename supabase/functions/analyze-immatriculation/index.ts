@@ -136,16 +136,25 @@ Deno.serve(async (req) => {
 
   // --- Barrière 1b : doublons INTERNES (fichier EXACT, ou photo quasi-identique
   // reprise pour 2 catégories différentes) — stop immédiat, TOUJOURS actif. ---
-  // NB : le recto et le verso d'une VRAIE carte sont deux images légitimement
-  // différentes (photo vs zone MRZ) — aucun risque de faux positif entre eux.
   const presentHashes = Object.values(hashes).filter((h): h is string => !!h);
   const myHashes = new Set(presentHashes);
   const exactDup = presentHashes.length > 1 && myHashes.size < presentHashes.length;
+
+  // Le recto et le verso d'UNE MÊME carte se ressemblent forcément (même carte,
+  // même fond, même cadrage) : à la résolution grossière du hash perceptuel
+  // (8x8), ils tombent sous le seuil de quasi-doublon alors que ce sont deux
+  // photos légitimes. On EXCLUT donc explicitement cette paire de la détection
+  // visuelle (le doublon EXACT byte-à-byte reste vérifié pour toutes les paires).
+  const isRectoVersoPair = (a: string, b: string) => {
+    const s = new Set([a, b]);
+    return s.has('identite') && s.has('identite_verso');
+  };
 
   let nearDupPair: [string, string] | null = null;
   const kinds = Object.keys(phashes);
   for (let i = 0; i < kinds.length && !nearDupPair; i++) {
     for (let j = i + 1; j < kinds.length; j++) {
+      if (isRectoVersoPair(kinds[i], kinds[j])) continue;
       const ha = phashes[kinds[i]], hb = phashes[kinds[j]];
       if (!ha || !hb) continue;
       const dist = hammingHex(ha, hb);

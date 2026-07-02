@@ -450,9 +450,15 @@ def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:
     # réencodée/recadrée servant pour deux pièces différentes) — le SHA-256
     # exact côté Edge Function ne détecte que les fichiers BYTE-À-BYTE identiques.
     HAMMING_NEAR_DUP = 6  # sur 64 bits ; <=6 bits de différence = quasi-identique
+    # Le recto et le verso d'une MÊME carte se ressemblent forcément (même carte,
+    # même fond, même cadrage) : on exclut cette paire de la détection visuelle
+    # pour éviter un faux rejet de documents pourtant légitimes.
+    exempt_pairs = {frozenset({"identite", "identite_verso"})}
     kinds = list(per_doc.keys())
     for i in range(len(kinds)):
         for j in range(i + 1, len(kinds)):
+            if frozenset({kinds[i], kinds[j]}) in exempt_pairs:
+                continue
             ha = per_doc[kinds[i]].get("perceptual_hash")
             hb = per_doc[kinds[j]].get("perceptual_hash")
             if not ha or not hb:
