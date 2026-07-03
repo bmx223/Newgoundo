@@ -56,6 +56,9 @@ NINA_KEYWORDS = [
     "CARTE D'IDENTITE",
     "IDENTITE NATIONALE",
     "CARTE NINA",
+    "CARTE D'IDENTITE CEDEAO",
+    "CEDEAO",
+    "ECOWAS",
 ]
 
 # Seuils de cohérence des noms (voir name_similarity). token_set_ratio est
@@ -182,8 +185,16 @@ def _fold_accents(text: str) -> str:
 
 
 def _looks_like_nina_card(text: str) -> bool:
-    """Détection tolérante (correspondance floue) de la bannière officielle,
-    pour rester robuste face à une qualité d'image moyenne (OCR imparfait)."""
+    """
+    Détection tolérante (correspondance floue) du type de document : bannière
+    « RÉPUBLIQUE DU MALI » OU un mot-clé NINA/CEDEAO (l'un des deux suffit).
+
+    Exiger les DEUX à la fois (comme avant) est trop strict : sur une photo
+    réelle, le haut de la carte (bannière) ou le titre (NINA/CEDEAO) peut être
+    coupé, flou ou surexposé indépendamment l'un de l'autre — observé en test
+    réel sur une carte authentique où la bannière n'apparaissait pas du tout
+    dans le texte OCR alors que « CEDEAO » restait lisible.
+    """
     normalized = re.sub(r"\s+", " ", _fold_accents(text or "")).strip().upper()
     if not normalized:
         return False
@@ -192,7 +203,7 @@ def _looks_like_nina_card(text: str) -> bool:
         fuzz.partial_ratio(_fold_accents(keyword).upper(), normalized) >= BANNER_MATCH_THRESHOLD
         for keyword in NINA_KEYWORDS
     )
-    return has_republique and has_nina
+    return has_republique or has_nina
 
 
 # Mots qui trahissent un LIBELLÉ ou un autre champ (jamais un nom/prénom) : sert
@@ -206,8 +217,16 @@ _NAME_STOPWORDS = (
 
 
 def _looks_like_name_value(candidate: str) -> str | None:
-    """Nettoie une valeur candidate et la rejette si elle ressemble à un libellé
-    ou ne contient pas de vrai mot alphabétique (tolérant au bruit OCR)."""
+    """
+    Nettoie une valeur candidate et la rejette si elle ressemble à un libellé
+    ou ne contient pas de vrai mot alphabétique (tolérant au bruit OCR).
+
+    Sur ces cartes, les VALEURS imprimées sont toujours en MAJUSCULES, alors
+    que les LIBELLÉS sont en casse mixte (« Nom / Surname »). Un fragment de
+    libellé mal lu par l'OCR (ex. « Nonr/ Surmnarhe ») garde des minuscules et
+    ne matche aucun mot-clé exact des stopwords — on le rejette donc aussi sur
+    la casse, en tolérant 1 seule minuscule isolée (bruit OCR ponctuel).
+    """
     cleaned = re.sub(r"[^A-Za-zÀ-ſ' -]", " ", candidate)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" '-")
     if len(cleaned) < 2:
@@ -216,6 +235,8 @@ def _looks_like_name_value(candidate: str) -> str | None:
     if any(word in folded for word in _NAME_STOPWORDS):
         return None
     if not re.search(r"[A-Za-z]{2,}", folded):
+        return None
+    if len(re.findall(r"[a-zà-ÿ]", cleaned)) > 1:
         return None
     return cleaned
 
@@ -263,13 +284,23 @@ def _extract_names_positional(lines: list[str]) -> tuple[str | None, str | None]
     Sexe/Nationalité — on prend donc les deux dernières lignes « qui
     ressemblent à un nom » avant ce repère (pour ignorer un fragment de
     libellé illisible qui précéderait, ex. « Karrrs »).
+
+    La valeur du champ Nationalité (ex. « MALIENNE », parfois tronquée en
+    « LIENNE » par l'OCR) est explicitement exclue des candidats : elle suit
+    toujours un libellé Nationalité et se glissait sinon comme faux prénom/nom
+    (observé en test réel).
     """
     sexe_idx = next(
         (i for i, l in enumerate(lines) if re.search(r"\bSEXE\b|\bSEX\b", _fold_accents(l).upper())),
         None,
     )
     window = lines[:sexe_idx] if sexe_idx is not None else lines[:6]
-    candidates = [v for l in window if (v := _looks_like_name_value(l))]
+    excluded = set()
+    for i, l in enumerate(window):
+        if "NATIONAL" in _fold_accents(l).upper():
+            excluded.add(i)
+            excluded.add(i + 1)
+    candidates = [v for i, l in enumerate(window) if i not in excluded and (v := _looks_like_name_value(l))]
     if len(candidates) < 2:
         return None, None
     prenom, nom = candidates[-2], candidates[-1]
