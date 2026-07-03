@@ -11,9 +11,11 @@ rapidfuzz==3.10.1
 thefuzz==0.22.1
 passporteye==2.2.2  # lecture de la zone MRZ (verso carte NINA) : localisation + décodage + vérification des chiffres de contrôle
 
-# easyocr==1.7.2
-# Désactivé par défaut : charge des modèles PyTorch qui dépassent la RAM d'un
-# hébergement gratuit (512 Mo type Render free). Le service bascule automatiquement
-# sur Tesseract si easyocr est absent (voir checks.py, _ocr_text). Décommentez
-# cette ligne UNIQUEMENT si vous déployez sur un VPS avec au moins 2 Go de RAM
-# (meilleure précision OCR, notamment sur écriture manuscrite).
+easyocr==1.7.2
+# Activé : ce service tourne sur un VPS avec 4 Go de RAM (plus assez pour les
+# modèles PyTorch d'EasyOCR — inadapté seulement à un hébergement gratuit type
+# Render free/512 Mo). Nettement plus précis que Tesseract sur le texte imprimé
+# de petite taille (champs NOM/PRÉNOM), plus tolérant au flou/reflets. Le
+# service bascule automatiquement sur Tesseract si l'import échoue (voir
+# checks.py, _ocr_text) — aucun changement de code nécessaire si vous repassez
+# un jour sur un hébergement gratuit, il suffit de recommenter cette ligne.
