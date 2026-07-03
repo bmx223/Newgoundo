@@ -194,13 +194,20 @@ def _looks_like_nina_card(text: str) -> bool:
     coupé, flou ou surexposé indépendamment l'un de l'autre — observé en test
     réel sur une carte authentique où la bannière n'apparaissait pas du tout
     dans le texte OCR alors que « CEDEAO » restait lisible.
+
+    Comparaison sur les LETTRES SEULES (espaces/ponctuation retirés avant le
+    matching flou) : la ponctuation résiduelle de l'OCR (ex. « CEDE] AO » au
+    lieu de « CEDEAO ») casse l'alignement du partial_ratio et fait chuter le
+    score sous le seuil alors que les lettres, elles, sont correctes — vérifié
+    empiriquement (67% avec ponctuation vs 100% lettres seules, sur le même
+    texte réel).
     """
-    normalized = re.sub(r"\s+", " ", _fold_accents(text or "")).strip().upper()
-    if not normalized:
+    letters_only = "".join(c for c in _fold_accents(text or "").upper() if c.isalpha())
+    if not letters_only:
         return False
-    has_republique = fuzz.partial_ratio("REPUBLIQUE DU MALI", normalized) >= BANNER_MATCH_THRESHOLD
+    has_republique = fuzz.partial_ratio("REPUBLIQUEDUMALI", letters_only) >= BANNER_MATCH_THRESHOLD
     has_nina = any(
-        fuzz.partial_ratio(_fold_accents(keyword).upper(), normalized) >= BANNER_MATCH_THRESHOLD
+        fuzz.partial_ratio("".join(c for c in _fold_accents(keyword).upper() if c.isalpha()), letters_only) >= BANNER_MATCH_THRESHOLD
         for keyword in NINA_KEYWORDS
     )
     return has_republique or has_nina
