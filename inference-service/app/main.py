@@ -25,7 +25,8 @@ import logging
 import os
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from .checks import (
@@ -269,3 +270,159 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         "reject_reasons": reject_reasons,
         "consistency": consistency,
     }
+
+
+# --- Espace de test « hors app » -------------------------------------------
+# Permet d'envoyer directement des photos de carte d'identité (recto/verso)
+# au service, sans passer par une demande d'immatriculation complète (5
+# documents, écriture en base). Utile pour entraîner/valider le traitement
+# OCR + MRZ sur de vraies cartes avant de les tester dans l'app. Protégé par
+# le même secret que /v1/analyze.
+
+@app.post("/v1/test-card")
+async def test_card(
+    recto: UploadFile = File(...),
+    verso: UploadFile | None = File(None),
+    nom_declare: str = Form(""),
+    prenom_declare: str = Form(""),
+    x_inference_secret: str | None = Header(default=None),
+) -> dict:
+    if INFERENCE_SECRET and x_inference_secret != INFERENCE_SECRET:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    recto_bytes = await recto.read()
+    recto_res = analyze_document("identite", recto_bytes)
+    nina = validate_nina_card(recto_res.get("text") or "")
+
+    result: dict = {
+        "recto": {
+            "texte_ocr": recto_res.get("text"),
+            "blur_score": recto_res.get("blur_score"),
+            "ela_score": recto_res.get("ela_score"),
+            "banniere_reconnue": nina.get("banner_ok"),
+            "nom_extrait": nina.get("extracted_data", {}).get("nom"),
+            "prenom_extrait": nina.get("extracted_data", {}).get("prenom"),
+            "date_expiration": nina.get("extracted_data", {}).get("expiry"),
+            "expiree": nina.get("is_expired"),
+            "motif_si_invalide": nina.get("reason"),
+        },
+        "verso": None,
+        "coherence_recto_verso": None,
+        "coherence_nom_declare": None,
+    }
+
+    if verso is not None:
+        verso_bytes = await verso.read()
+        verso_res = analyze_document("identite_verso", verso_bytes)
+        mrz = read_mrz_verso(verso_bytes)
+        result["verso"] = {
+            "blur_score": verso_res.get("blur_score"),
+            "mrz_trouvee": mrz.get("mrz_found"),
+            "mrz_chiffres_controle_ok": mrz.get("checks_ok"),
+            "mrz_score_confiance": mrz.get("valid_score"),
+            "nom_extrait": mrz.get("nom"),
+            "prenom_extrait": mrz.get("prenom"),
+            "date_naissance": mrz.get("date_naissance"),
+            "date_expiration": mrz.get("expiration"),
+            "numero_document": mrz.get("numero_document"),
+        }
+        mrz_full = " ".join(p for p in [mrz.get("prenom"), mrz.get("nom")] if p).strip()
+        recto_full = " ".join(p for p in [nina.get("extracted_data", {}).get("prenom"), nina.get("extracted_data", {}).get("nom")] if p).strip()
+        if mrz_full and recto_full:
+            result["coherence_recto_verso"] = name_similarity(mrz_full, recto_full)
+
+    declared = " ".join(p for p in [prenom_declare, nom_declare] if p).strip()
+    if declared:
+        ref = " ".join(p for p in [
+            (result["verso"] or {}).get("prenom_extrait") if result["verso"] else None,
+            (result["verso"] or {}).get("nom_extrait") if result["verso"] else None,
+        ] if p).strip() or " ".join(p for p in [nina.get("extracted_data", {}).get("prenom"), nina.get("extracted_data", {}).get("nom")] if p).strip()
+        if ref:
+            result["coherence_nom_declare"] = name_similarity(ref, declared)
+
+    return result
+
+
+TEST_PAGE_HTML = """<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GOUNDO — Test carte d'identité</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; background: #F8FAFC; color: #1E293B; }
+  h1 { font-size: 20px; }
+  .field { margin-bottom: 16px; }
+  label { display: block; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+  input[type=file], input[type=text], input[type=password] { width: 100%; padding: 10px; border: 1px solid #E2E8F0; border-radius: 8px; box-sizing: border-box; }
+  button { background: #0B6E5F; color: #fff; border: none; padding: 12px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: 0.6; }
+  pre { background: #0F172A; color: #E8EEF6; padding: 16px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .hint { color: #64748B; font-size: 12px; margin-top: -10px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+  <h1>🪪 GOUNDO — Test carte d'identité (hors app)</h1>
+  <p class="hint">Envoie directement une photo de carte au service, sans passer par une demande d'immatriculation. Pour entraîner/valider l'OCR + la MRZ sur de vraies cartes.</p>
+
+  <form id="f">
+    <div class="field">
+      <label>Clé secrète (INFERENCE_SECRET)</label>
+      <input type="password" name="secret" required>
+    </div>
+    <div class="field">
+      <label>Recto (obligatoire)</label>
+      <input type="file" name="recto" accept="image/*" required>
+    </div>
+    <div class="field">
+      <label>Verso (optionnel — pour tester la MRZ)</label>
+      <input type="file" name="verso" accept="image/*">
+    </div>
+    <div class="field">
+      <label>Prénom déclaré (optionnel — pour tester la cohérence des noms)</label>
+      <input type="text" name="prenom_declare">
+    </div>
+    <div class="field">
+      <label>Nom déclaré (optionnel)</label>
+      <input type="text" name="nom_declare">
+    </div>
+    <button type="submit" id="btn">Analyser</button>
+  </form>
+
+  <h2 style="margin-top:24px">Résultat</h2>
+  <pre id="out">En attente...</pre>
+
+<script>
+const form = document.getElementById('f');
+const out = document.getElementById('out');
+const btn = document.getElementById('btn');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(form);
+  const secret = fd.get('secret');
+  fd.delete('secret');
+  btn.disabled = true;
+  out.textContent = 'Analyse en cours (peut prendre 30-90s avec EasyOCR)...';
+  try {
+    const res = await fetch('/v1/test-card', {
+      method: 'POST',
+      headers: { 'x-inference-secret': secret },
+      body: fd,
+    });
+    const json = await res.json();
+    out.textContent = JSON.stringify(json, null, 2);
+  } catch (err) {
+    out.textContent = 'Erreur : ' + err;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
+"""
+
+
+@app.get("/test", response_class=HTMLResponse)
+def test_page() -> str:
+    return TEST_PAGE_HTML
