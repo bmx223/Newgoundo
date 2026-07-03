@@ -142,7 +142,12 @@ export default function ImmatriculationScreen() {
 
     const res = await ImagePicker.launchCameraAsync({
       quality: 0.85,
-      allowsEditing: false,
+      // Ouvre l'écran de recadrage natif juste après la capture : permet
+      // d'exclure le fond (table, pagne...) et de bien cadrer le document,
+      // ce qui améliore directement la qualité de l'OCR côté serveur — plus
+      // fiable que de corriger après coup un texte mal lu à cause d'un fond
+      // chargé ou d'un cadrage imprécis (observé en test réel).
+      allowsEditing: true,
       exif: false,
     });
     if (res.canceled || !res.assets?.[0]) return;
