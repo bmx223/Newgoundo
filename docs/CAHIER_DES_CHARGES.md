@@ -2,7 +2,7 @@
 
 > État complet du projet : ce qui est **réalisé** et ce qui **reste à faire**.
 > Application citoyenne de sécurité publique pour le **Mali** (Expo + Supabase).
-> Dernière mise à jour : 29 juin 2026.
+> Dernière mise à jour : 3 juillet 2026.
 
 ---
 
@@ -51,23 +51,33 @@ Sécurité de principe : seule la clé **publishable** est exposée ; tout est p
 
 ### 3.3 Demande d'immatriculation
 - **Mes demandes** : liste des demandes du citoyen avec **statut de traitement** et **statut de paiement** + bouton **Payer 12 000 FCFA**.
-- **Formulaire** : note 12 000 FCFA, infos demandeur, **4 documents** (pièce d'identité, certificat de résidence, justificatif de propriété, **DMC**) — PDF/PNG/JPG, ≤ 5 Mo, **modèle DMC** téléchargeable.
+- **Formulaire** : note 12 000 FCFA, infos demandeur, **5 documents** (pièce d'identité **recto + verso**, certificat de résidence, justificatif de propriété, **DMC**) — PDF/PNG/JPG, ≤ 5 Mo, **modèle DMC** téléchargeable.
+- **Guide de capture** : schémas illustrés (recto/verso carte, vignette) intégrés au bouton de capture + guide plein écran avec exemples ✓/✗ (public peu lettré), **recadrage natif** après la prise de photo.
 - **Contrôle qualité à la capture** : refus des photos illisibles (résolution/taille).
 - **Une seule demande par personne** (compte de test exempté, temporaire).
 - **Paiement préalable** : une demande n'atteint l'agent qu'une fois **payée** (gating en place, connecteur Trésor Pay à brancher).
+- **Popup de résultat honnête** : le message affiché après l'envoi reflète le vrai statut (rejetée ou en attente), plus jamais l'invitation à payer une demande refusée.
 
 ### 3.4 Back-office agent (dashboard web)
 - **Connexion** e-mail + mot de passe, réservé agents/admin.
 - **Signalements** : liste filtrée par institution (RLS), **recherche**, filtres (statut/catégorie/gravité), **tri par priorité**, **carte** (marqueurs colorés), **statistiques**, **export CSV** ; détail (médias, **contact du citoyen**, timeline) ; **changement de statut + note** ; **messagerie agent → citoyen**.
-- **Immatriculations** : vue dédiée (Service Immatriculation), liste + filtres, détail (infos, **documents** en URL signées, **bandeau de risque automatique**, **statut de paiement**), **valider / rejeter**.
+- **Immatriculations** : vue dédiée (Service Immatriculation), liste + filtres, détail (infos, **documents** recto/verso en URL signées, **bandeau de risque automatique**, **statut de paiement**), **valider / rejeter / supprimer**.
 
 ### 3.5 Backend & sécurité
 - **RLS partout** ; institutions + **routage automatique** par catégorie ; vol → Police + Gendarmerie.
 - **Notifications push unifiées** : toute notification (statut, message agent, immatriculation) déclenche un push.
-- **Moteur anti-fraude immatriculation (Phase 1)** : empreintes SHA-256, **détection de réutilisation** de document entre comptes, téléphone partagé, complétude → **score de risque** affiché à l'agent. **Hook Phase 1b** prêt (OCR/forensics).
-- **Auth e-mail via SMTP Brevo** (plus de plafond, code à la place du lien).
-- **Durcissement** : fonctions trigger non exposées, advisor de sécurité corrigé.
+- **Moteur anti-fraude immatriculation (Phase 1)** : empreintes SHA-256 + **hash perceptuel** (quasi-doublon photo), **détection de réutilisation** de document entre comptes, téléphone partagé, complétude → **score de risque** affiché à l'agent.
+- **Moteur anti-fraude Phase 1b — DÉPLOYÉ ET OPÉRATIONNEL** (service Python/FastAPI hébergé sur VPS, connecté à `analyze-immatriculation`) :
+  - OCR (Tesseract) sur les 5 documents, netteté (Laplacien), falsification (ELA).
+  - Validation carte NINA **et** CEDEAO (les deux formats en circulation), tolérante au bruit OCR.
+  - **Lecture de la zone MRZ** (verso, via PassportEye) : chiffres de contrôle, croisement du nom recto ↔ verso ↔ nom déclaré.
+  - Décision déterministe (REJECT/REVIEW/APPROVE) + motifs de rejet explicites pour l'agent.
+  - Fail-safe : service indisponible ou non configuré ⇒ paiement bloqué côté serveur (jamais d'acceptation implicite).
+  - Durci par des tests réels (vraie carte biométrique) : 5 faux rejets corrigés en conditions réelles.
+- **Auth e-mail via SMTP Brevo** (plus de plafond, code à la place du lien — modèles « Confirm signup » et « Magic Link » alignés).
+- **Durcissement** : fonctions trigger non exposées, advisor de sécurité corrigé, `protect_immat_fields` empêche toute écriture citoyenne sur les champs de décision/paiement, `paiement-immatriculation` refuse le paiement d'une demande rejetée/non analysée/en échec de vérification.
 - Edge Functions : `delete-account`, `send-push`, `analyze-immatriculation`, `paiement-immatriculation`.
+- Service d'inférence : `inference-service/` (Docker, déployable sur VPS ou Render) — voir `inference-service/README.md`.
 
 ---
 
@@ -80,8 +90,10 @@ Sécurité de principe : seule la clé **publishable** est exposée ; tout est p
 - **🟠 Rebuild APK** (quota EAS) + **pousser les commits** sur GitHub.
 - **🟠 Retirer l'exception** du compte de test (immatriculation) avant production.
 
-### Priorité 2 — Anti-fraude avancée
-- **Micro-service d'inférence (Phase 1b)** : OCR, **cohérence inter-documents**, **falsification (ELA)**, **anti-réphoto (pHash)**, **face-match + liveness** — contrat prêt (`docs/PHASE1B_INFERENCE_SERVICE.md`), à développer/héberger.
+### Priorité 2 — Anti-fraude avancée (au-delà de la Phase 1b déjà déployée)
+- **Anti-réphoto** : détecter une photo d'écran (moiré) plutôt qu'un vrai document physique.
+- **Face-match + liveness** : comparer le visage sur la carte à un selfie du demandeur.
+- **VPS Phase 1b** : actuellement sur un tier gratuit/personnel — prévoir un hébergement dédié avant montée en charge réelle (le service tourne bien mais partage la machine avec d'autres usages).
 
 ### Priorité 3 — Qualité & conformité
 - **Traductions bambara** complètes (i18n).
