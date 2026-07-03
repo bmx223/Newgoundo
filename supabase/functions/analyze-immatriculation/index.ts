@@ -94,14 +94,53 @@ Deno.serve(async (req) => {
   if (!demande_id) return json({ error: 'demande_id requis' }, 400);
 
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const { data: d, error } = await admin.from('demandes_immatriculation').select('*').eq('id', demande_id).maybeSingle();
-  if (error || !d) return json({ error: 'demande introuvable' }, 404);
+  let d: Record<string, unknown>;
+  {
+    const { data, error } = await admin.from('demandes_immatriculation').select('*').eq('id', demande_id).maybeSingle();
+    if (error || !data) return json({ error: 'demande introuvable' }, 404);
+    d = data;
+  }
 
   if (d.analyzed_at) {
     const age = Date.now() - new Date(d.analyzed_at as string).getTime();
     if (age >= 0 && age < IDEMPOTENCY_WINDOW_MS) {
       console.log(`[analyze ${demande_id}] analyse récente (${age}ms) — réutilisation du résultat existant`);
       return json({ ok: true, risk_score: d.risk_score, risk_level: d.risk_level, statut: d.statut, motif_rejet: d.motif_rejet, flags: d.risk_flags ?? [], reused: true });
+    }
+  }
+
+  // --- Réservation atomique : le trigger DB (au dépôt du dernier document) et
+  // l'appel explicite du client arrivent quasi simultanément — sans garde, les
+  // DEUX lancent CHACUN une analyse lourde (OCR EasyOCR) en parallèle sur le
+  // même VPS, se disputant le CPU jusqu'à ce que les deux dépassent le délai
+  // (observé en test réel : deux invocations à 51ms d'écart, ~93s chacune).
+  // Seul le premier appel qui pose `analyzed_at = CLAIM_SENTINEL` (via un
+  // UPDATE ... WHERE analyzed_at IS NULL, atomique au niveau ligne côté
+  // Postgres) démarre réellement l'analyse ; le perdant ATTEND le résultat du
+  // gagnant au lieu d'abandonner immédiatement (pour ne jamais renvoyer une
+  // réponse obsolète au client qui relit la ligne juste après).
+  const CLAIM_SENTINEL = '9999-12-31T23:59:59.000Z';
+  if (!d.analyzed_at) {
+    const { data: claimed } = await admin
+      .from('demandes_immatriculation')
+      .update({ analyzed_at: CLAIM_SENTINEL })
+      .eq('id', demande_id)
+      .is('analyzed_at', null)
+      .select('id')
+      .maybeSingle();
+
+    if (!claimed) {
+      console.log(`[analyze ${demande_id}] déjà réservée par un appel concurrent — attente du résultat`);
+      const deadline = Date.now() + 100_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const { data: fresh } = await admin.from('demandes_immatriculation').select('*').eq('id', demande_id).maybeSingle();
+        if (fresh?.analyzed_at && fresh.analyzed_at !== CLAIM_SENTINEL) {
+          return json({ ok: true, risk_score: fresh.risk_score, risk_level: fresh.risk_level, statut: fresh.statut, motif_rejet: fresh.motif_rejet, flags: fresh.risk_flags ?? [], reused: true });
+        }
+      }
+      console.error(`[analyze ${demande_id}] attente du résultat concurrent expirée (100s)`);
+      return json({ error: 'analyse concurrente : délai dépassé' }, 504);
     }
   }
 
