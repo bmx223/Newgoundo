@@ -254,6 +254,28 @@ def _extract_labeled_value(lines: list[str], is_label) -> str | None:
     return None
 
 
+def _extract_names_positional(lines: list[str]) -> tuple[str | None, str | None]:
+    """
+    Repli quand les libellés eux-mêmes sont trop mal lus par l'OCR pour être
+    reconnus (ex. « Prénoms/First names » devenu « Karrrs »), alors que les
+    VALEURS juste en dessous restent lisibles. Sur la carte CEDEAO, prénom(s)
+    et nom apparaissent toujours consécutivement, juste avant la ligne
+    Sexe/Nationalité — on prend donc les deux dernières lignes « qui
+    ressemblent à un nom » avant ce repère (pour ignorer un fragment de
+    libellé illisible qui précéderait, ex. « Karrrs »).
+    """
+    sexe_idx = next(
+        (i for i, l in enumerate(lines) if re.search(r"\bSEXE\b|\bSEX\b", _fold_accents(l).upper())),
+        None,
+    )
+    window = lines[:sexe_idx] if sexe_idx is not None else lines[:6]
+    candidates = [v for l in window if (v := _looks_like_name_value(l))]
+    if len(candidates) < 2:
+        return None, None
+    prenom, nom = candidates[-2], candidates[-1]
+    return nom, prenom
+
+
 def validate_nina_card(extracted_text: str) -> dict[str, Any]:
     """
     Valide un document de type carte NINA malienne à partir du texte OCR.
@@ -279,6 +301,11 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
     lines = [l.strip() for l in raw.splitlines() if l.strip()]
     nom = _extract_labeled_value(lines, _is_nom_label)
     prenom = _extract_labeled_value(lines, _is_prenom_label)
+    if not (nom and prenom):
+        # Libellés illisibles (bruit OCR trop fort) : repli positionnel.
+        fallback_nom, fallback_prenom = _extract_names_positional(lines)
+        nom = nom or fallback_nom
+        prenom = prenom or fallback_prenom
 
     expiry = None
     for raw_line in lines:

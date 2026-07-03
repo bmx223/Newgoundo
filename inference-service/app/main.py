@@ -122,15 +122,22 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     # --- Zone MRZ du verso : source de nom la PLUS FIABLE quand elle est lue
     # (lecture machine + chiffres de contrôle). L'OCR du recto reste utile mais
     # son extraction dépend du format de carte (ancienne NINA vs CEDEAO). ---
+    # NB : un échec de contrôle MRZ est TRAITÉ COMME UN SIGNAL DE QUALITÉ, pas
+    # comme une preuve de fraude — la lecture MRZ sur une photo prise au
+    # téléphone (angle, reflet, flou) est bruitée, et un seul caractère mal lu
+    # invalide le chiffre de contrôle sur une carte pourtant authentique
+    # (observé en test réel). Seule une bannière/nom illisibles AU RECTO ET
+    # une MRZ absente/invalide AU VERSO, ENSEMBLE, remettent en cause la pièce.
     mrz_full = " ".join(part for part in [mrz.get("prenom"), mrz.get("nom")] if part).strip() or None
     mrz_composite_invalid = bool(mrz.get("mrz_found")) and not bool(mrz.get("checks_ok"))
     if mrz_composite_invalid:
         checks.append({
-            "code": "verso_mrz_invalide",
-            "label": "Les chiffres de contrôle de la zone MRZ (verso) ne correspondent pas aux données "
-                      "— falsification probable du document.",
-            "severity": "élevé",
-            "score_delta": 90,
+            "code": "verso_mrz_qualite_insuffisante",
+            "label": "La zone MRZ (verso) a été lue mais les chiffres de contrôle ne correspondent pas — "
+                      "probablement une photo de qualité insuffisante (reprendre avec un meilleur éclairage), "
+                      "pas nécessairement une fraude.",
+            "severity": "moyen",
+            "score_delta": 20,
         })
 
     # Authenticité : bannière NINA/CEDEAO reconnue au recto OU MRZ valide au verso.
@@ -199,8 +206,9 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
         reject_reasons.append("nom déclaré non concordant avec la pièce d'identité")
     if any(c["code"] == "documents_visuellement_identiques" for c in checks):
         reject_reasons.append("documents visuellement identiques fournis pour des pièces différentes")
-    if mrz_composite_invalid:
-        reject_reasons.append("zone MRZ du verso invalide (chiffres de contrôle incohérents)")
+    # mrz_composite_invalid n'entraîne PAS de rejet automatique (voir commentaire
+    # plus haut — trop souvent un artefact de qualité photo, pas une fraude) ;
+    # reste visible dans `checks` comme signal secondaire pour l'agent.
     if mrz_recto_mismatch:
         reject_reasons.append("nom du verso (MRZ) non concordant avec le nom du recto")
 
