@@ -98,14 +98,23 @@ def analyze_document(kind: str, content: bytes) -> dict[str, Any]:
             logger.warning("Image illisible (%s): %s", kind, exc)
             return {"text": "", "blur_score": None, "ela_score": None, "perceptual_hash": None, "is_pdf": False}
 
-    try:
-        text = _ocr_text(pil)
-    except Exception as exc:
-        logger.warning("OCR en échec (%s): %s", kind, exc)
-        text = ""
-
-    if not text.strip():
-        logger.info("OCR n'a extrait aucun texte pour le document '%s' — champs critiques illisibles.", kind)
+    # L'OCR (coûteux avec EasyOCR — plusieurs dizaines de secondes par image sur
+    # un VPS sans GPU) n'est utile QUE pour le recto de la carte d'identité :
+    # c'est le seul document dont le TEXTE est exploité (nom/prénom/bannière).
+    # Le verso utilise la MRZ (lecture séparée), les autres documents
+    # (résidence/propriété/DMC) ne s'appuient que sur flou/ELA/hash — l'OCR y
+    # était exécuté sans jamais être lu, gaspillant l'essentiel du temps de
+    # traitement (observé en test réel : ~93s avec, largement sous le seuil
+    # sans, pour un lot de 5 documents).
+    text = ""
+    if kind == "identite":
+        try:
+            text = _ocr_text(pil)
+        except Exception as exc:
+            logger.warning("OCR en échec (%s): %s", kind, exc)
+            text = ""
+        if not text.strip():
+            logger.info("OCR n'a extrait aucun texte pour le document '%s' — champs critiques illisibles.", kind)
 
     # Netteté (uniquement pour les vraies photos, pas les rendus PDF nets par construction)
     blur_score = None
