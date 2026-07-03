@@ -329,6 +329,7 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
         logger.warning("validate_nina_card: texte OCR vide -> is_valid_type=False (fail-safe)")
         return {
             "is_valid_type": False,
+            "banner_ok": False,
             "is_expired": None,
             "extracted_data": {"nom": None, "prenom": None, "expiry": None},
             "reason": "ocr_vide",
@@ -376,6 +377,7 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
 
     return {
         "is_valid_type": is_valid_type,
+        "banner_ok": banner_ok,  # type de document reconnu (indépendant de la lisibilité des champs)
         "is_expired": is_expired,
         "extracted_data": {
             "nom": nom,

@@ -107,6 +107,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
                 "blur_score": res.get("blur_score"),
                 "phash": res.get("perceptual_hash"),
                 "is_valid_nina": nina_validation.get("is_valid_type") if doc.kind == "identite" else None,
+                "banner_ok": nina_validation.get("banner_ok") if doc.kind == "identite" else None,
                 "extracted_data": nina_validation.get("extracted_data", {}) if doc.kind == "identite" else None,
                 "is_expired": nina_validation.get("is_expired") if doc.kind == "identite" else None,
                 "invalid_reason": nina_validation.get("reason") if doc.kind == "identite" else None,
@@ -116,7 +117,6 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     checks = cross_checks(per_doc, payload.applicant.model_dump())
 
     identite_ocr = ocr.get("identite")
-    is_valid_nina = bool(identite_ocr and identite_ocr.get("is_valid_nina") is True)
     is_expired = bool(identite_ocr and identite_ocr.get("is_expired") is True)
 
     # --- Zone MRZ du verso : source de nom la PLUS FIABLE quand elle est lue
@@ -140,9 +140,16 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             "score_delta": 20,
         })
 
-    # Authenticité : bannière NINA/CEDEAO reconnue au recto OU MRZ valide au verso.
-    card_authentic = is_valid_nina or (bool(mrz.get("mrz_found")) and bool(mrz.get("checks_ok")))
-    if identite_ocr and not card_authentic:
+    # --- Distinction CLÉ : « mauvais type de document » (fraude → REJECT) vs
+    # « champs illisibles / photo floue » (qualité → REVIEW). Ne pas confondre
+    # « je n'arrive pas à LIRE la carte » avec « ce n'est PAS une carte ». ---
+    banner_ok = bool(identite_ocr and identite_ocr.get("banner_ok") is True)
+    mrz_valid = bool(mrz.get("mrz_found")) and bool(mrz.get("checks_ok"))
+    # Le document est-il bien une carte d'identité malienne ? (bannière OU MRZ).
+    # Indépendant de la lisibilité des champs — c'est ce qui distingue une vraie
+    # carte (même floue) d'un tout autre document (ex. une ordonnance).
+    right_document_type = banner_ok or mrz_valid
+    if identite_ocr and not right_document_type:
         checks.append({
             "code": "piece_identite_non_nina",
             "label": "La pièce fournie ne ressemble pas à une carte d'identité malienne valide "
@@ -163,21 +170,39 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     # Nom de référence de la pièce : MRZ prioritaire (fiable), repli sur OCR recto.
     recto_full = " ".join(part for part in [(nina_data or {}).get("prenom"), (nina_data or {}).get("nom")] if part).strip() or None
     ref_name = mrz_full or recto_full
-    ref_source = "la zone MRZ (verso)" if mrz_full else "la pièce d'identité (recto)"
 
+    # `is_consistent` a TROIS états : True (concordant), False (nom lu MAIS
+    # différent = fraude), None (nom illisible sur la pièce = on ne peut pas
+    # comparer -> problème de qualité, PAS une fraude).
+    name_unreadable = False
     if not invoice_name:
         consistency = {"is_consistent": False, "similarity_score": 0, "method": "nom_declare_absent"}
     elif not ref_name:
-        consistency = {"is_consistent": False, "similarity_score": 0, "method": "nom_piece_illisible"}
+        consistency = {"is_consistent": None, "similarity_score": 0, "method": "nom_piece_illisible"}
+        name_unreadable = True
     else:
         consistency = name_similarity(ref_name, invoice_name)
-    if not consistency.get("is_consistent"):
+    # REJECT « nom non concordant » UNIQUEMENT si un nom a pu être LU et diffère.
+    if consistency.get("is_consistent") is False:
+        ref_source = "la zone MRZ (verso)" if mrz_full else "la pièce d'identité (recto)"
         checks.append({
             "code": "nom_non_concordant",
             "label": f"Le nom déclaré ne correspond pas au nom lu sur {ref_source} "
                       f"(similarité {consistency.get('similarity_score', 0)}%).",
             "severity": "élevé",
             "score_delta": 60,
+        })
+
+    # Carte du bon type mais champs illisibles (photo floue) : signal de QUALITÉ
+    # -> l'usager doit reprendre une photo nette, ce n'est pas une fraude.
+    id_unreadable = right_document_type and not ref_name
+    if id_unreadable:
+        checks.append({
+            "code": "piece_identite_illisible",
+            "label": "La carte d'identité est reconnue mais le nom n'a pas pu être lu "
+                      "(photo floue ou reflet). Reprenez une photo nette du recto.",
+            "severity": "moyen",
+            "score_delta": 30,
         })
 
     # Croisement recto ↔ MRZ : signal de fraude UNIQUEMENT si les deux ont été
@@ -195,14 +220,16 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     blur_score = identite_ocr.get("blur_score") if identite_ocr else None
     is_blurry = blur_score is not None and blur_score < BLUR_THRESHOLD
 
-    # --- Décision déterministe : un signal fort et avéré impose REJECT,
-    # indépendamment du score agrégé (qui ne sert qu'à l'indicateur global). ---
+    # --- Décision déterministe : le REJECT est réservé aux PREUVES POSITIVES
+    # de fraude. Un simple problème de LISIBILITÉ (photo floue) n'est jamais un
+    # rejet dur : il déclenche REVIEW (l'usager reprend la photo / l'agent
+    # tranche), pour ne pas refuser une carte authentique mal photographiée. ---
     reject_reasons: list[str] = []
-    if identite_ocr and not card_authentic:
+    if identite_ocr and not right_document_type:
         reject_reasons.append("pièce d'identité non reconnue comme carte d'identité malienne valide")
     if is_expired:
         reject_reasons.append("pièce d'identité expirée")
-    if not consistency.get("is_consistent"):
+    if consistency.get("is_consistent") is False:  # nom LU mais différent (None = illisible ≠ fraude)
         reject_reasons.append("nom déclaré non concordant avec la pièce d'identité")
     if any(c["code"] == "documents_visuellement_identiques" for c in checks):
         reject_reasons.append("documents visuellement identiques fournis pour des pièces différentes")
@@ -212,22 +239,25 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     if mrz_recto_mismatch:
         reject_reasons.append("nom du verso (MRZ) non concordant avec le nom du recto")
 
+    # Problèmes de qualité (non frauduleux) qui justifient une revue plutôt qu'un rejet.
+    needs_review = is_blurry or id_unreadable or name_unreadable or mrz_composite_invalid
+
     if reject_reasons:
         recommendation = "REJECT"
-    elif is_blurry:
+    elif needs_review:
         recommendation = "REVIEW"
     else:
         recommendation = "APPROVE"
 
     quality_points = 0 if is_blurry else 20
-    authenticity_points = 40 if card_authentic and not is_expired else 0
-    consistency_points = 40 if consistency.get("is_consistent") else 0
+    authenticity_points = 40 if right_document_type and not is_expired else 0
+    consistency_points = 40 if consistency.get("is_consistent") is True else 0
     mrz_bonus = 10 if mrz.get("mrz_found") and mrz.get("checks_ok") and not mrz_recto_mismatch else 0
     global_trust_score = min(100, quality_points + authenticity_points + consistency_points + mrz_bonus)
 
     logger.info(
-        "demande=%s recommendation=%s trust_score=%s valid_nina=%s expired=%s consistent=%s mrz_found=%s mrz_ok=%s reasons=%s",
-        payload.demande_id, recommendation, global_trust_score, is_valid_nina, is_expired,
+        "demande=%s recommendation=%s trust_score=%s right_type=%s expired=%s consistent=%s mrz_found=%s mrz_ok=%s reasons=%s",
+        payload.demande_id, recommendation, global_trust_score, right_document_type, is_expired,
         consistency.get("is_consistent"), mrz.get("mrz_found"), mrz.get("checks_ok"), reject_reasons,
     )
 
