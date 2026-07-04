@@ -203,21 +203,22 @@ export default function ImmatriculationScreen() {
         dmc,
       });
       setFeedback(getImmatSubmissionFeedback({ decision }));
+      resetForm();
+      setMode('list');
+      setLoading(true);
+
       if (decision.statut === 'rejetée') {
         notify(
           'Demande rejetée',
           `N° de suivi : ${tracking}\n\n${decision.message}`
         );
+        load();
       } else {
-        notify(
-          'Demande enregistrée',
-          `N° de suivi : ${tracking}\n\nProchaine étape : payer ${IMMAT_FEE_FCFA.toLocaleString('fr-FR')} FCFA pour transmettre votre demande au service.`
-        );
+        router.replace({
+          pathname: '/confirmation',
+          params: { tracking, type: 'immat', queued: '0' }
+        });
       }
-      resetForm();
-      setMode('list');
-      setLoading(true);
-      load();
     } catch (e: any) {
       setFeedback(getImmatSubmissionFeedback({
         decision: {
@@ -494,12 +495,13 @@ const CardFieldRow = ({ label, width }: { label: string; width: `${number}%` }) 
 const VignetteExample = () => {
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  const currentYear = new Date().getFullYear();
   return (
     <View style={styles.cardExample}>
       <View style={[styles.cardExampleFrame, { aspectRatio: 1.7 }]}>
         <View style={styles.vignetteTop}>
           <View style={styles.vignetteYearBox}>
-            <Text style={styles.vignetteYearText}>20••</Text>
+            <Text style={styles.vignetteYearText}>{currentYear}</Text>
           </View>
           <Text style={styles.vignetteTitle} numberOfLines={1}>VIGNETTE</Text>
         </View>
@@ -507,7 +509,7 @@ const VignetteExample = () => {
           <CardFieldRow label="N° ENGIN" width="80%" />
         </View>
       </View>
-      <Text style={styles.cardExampleCaption}>👆 L'année en cours et le numéro du véhicule bien lisibles</Text>
+      <Text style={styles.cardExampleCaption}>👆 La vignette doit être celle de {currentYear} (année en cours) — les années précédentes ne sont pas acceptées</Text>
     </View>
   );
 };
