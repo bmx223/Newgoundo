@@ -18,6 +18,8 @@ interface ButtonProps {
   variant?: Variant;
   size?: Size;
   loading?: boolean;
+  /** Texte affiché à côté du spinner pendant `loading` (ex. « Analyse des documents… »). Si absent, seul le spinner s'affiche. */
+  loadingLabel?: string;
   disabled?: boolean;
   style?: ViewStyle;
   accessibilityHint?: string;
@@ -43,6 +45,7 @@ export const Button: React.FC<ButtonProps> = ({
   variant = 'primary',
   size = 'lg',
   loading = false,
+  loadingLabel,
   disabled = false,
   style,
   accessibilityHint,
@@ -56,7 +59,7 @@ export const Button: React.FC<ButtonProps> = ({
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={loading && loadingLabel ? loadingLabel : label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
@@ -71,7 +74,14 @@ export const Button: React.FC<ButtonProps> = ({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={fg[variant]} />
+        <>
+          <ActivityIndicator color={fg[variant]} />
+          {loadingLabel ? (
+            <Text style={[styles.label, styles.loadingLabel, { color: fg[variant] } as TextStyle]} numberOfLines={1}>
+              {loadingLabel}
+            </Text>
+          ) : null}
+        </>
       ) : (
         <Text style={[styles.label, { color: fg[variant] } as TextStyle]}>{label}</Text>
       )}
@@ -91,4 +101,5 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.5 },
   label: { fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
+  loadingLabel: { marginLeft: 10 },
 });

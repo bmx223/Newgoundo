@@ -208,11 +208,10 @@ export default function ImmatriculationScreen() {
       setLoading(true);
 
       if (decision.statut === 'rejetée') {
-        notify(
-          'Demande rejetée',
-          `N° de suivi : ${tracking}\n\n${decision.message}`
-        );
-        load();
+        router.replace({
+          pathname: '/confirmation',
+          params: { tracking, type: 'immat', queued: '0', rejected: '1', motif: decision.message },
+        });
       } else {
         router.replace({
           pathname: '/confirmation',
@@ -360,7 +359,13 @@ export default function ImmatriculationScreen() {
         </TouchableOpacity>
         <DocField label="DMC remplie et signée *" hint="Téléversez le formulaire complété" doc={dmc} onPick={() => pickDoc(setDmc)} onClear={() => setDmc(null)} />
 
-        <Button label="Envoyer la demande" onPress={submit} loading={submitting} style={{ marginTop: spacing.xl }} />
+        <Button
+          label="Envoyer la demande"
+          onPress={submit}
+          loading={submitting}
+          loadingLabel="Analyse des documents…"
+          style={{ marginTop: spacing.xl }}
+        />
         <Text style={styles.disclaimer}>
           En envoyant, vous certifiez l'exactitude des informations et l'authenticité des documents fournis.
         </Text>
