@@ -70,6 +70,8 @@ export default function ImmatriculationScreen() {
   const [prenom, setPrenom] = useState('');
   const [telephone, setTelephone] = useState('');
   const [adresse, setAdresse] = useState('');
+  const [numeroNina, setNumeroNina] = useState('');
+  const [numeroCarte, setNumeroCarte] = useState('');
   const [pieceIdentite, setPieceIdentite] = useState<PickedDoc | null>(null);
   const [pieceIdentiteVerso, setPieceIdentiteVerso] = useState<PickedDoc | null>(null);
   const [residence, setResidence] = useState<PickedDoc | null>(null);
@@ -98,6 +100,7 @@ export default function ImmatriculationScreen() {
 
   const resetForm = () => {
     setTypeEngin('moto'); setNom(''); setPrenom(''); setTelephone(''); setAdresse('');
+    setNumeroNina(''); setNumeroCarte('');
     setPieceIdentite(null); setPieceIdentiteVerso(null); setResidence(null); setPropriete(null); setDmc(null);
   };
 
@@ -179,6 +182,8 @@ export default function ImmatriculationScreen() {
     const phoneErr = validatePhone(telephone);
     if (phoneErr) return notify('Téléphone', phoneErr);
     if (!adresse.trim()) return notify('Champs requis', 'Indiquez votre adresse à Bamako.');
+    if (!numeroNina.trim()) return notify('Champs requis', 'Indiquez votre numéro NINA.');
+    if (!numeroCarte.trim()) return notify('Champs requis', 'Indiquez le numéro de votre carte d’identité.');
     if (!pieceIdentite) return notify('Document requis', 'Ajoutez le recto de votre pièce d’identité.');
     if (!pieceIdentiteVerso) return notify('Document requis', 'Ajoutez le verso de votre pièce d’identité.');
     if (!residence) return notify('Document requis', 'Ajoutez le certificat de résidence.');
@@ -196,6 +201,8 @@ export default function ImmatriculationScreen() {
         prenom: prenom.trim(),
         telephone: telephone.trim(),
         adresse: adresse.trim(),
+        numeroNina: numeroNina.trim(),
+        numeroCarte: numeroCarte.trim(),
         pieceIdentite,
         pieceIdentiteVerso,
         certificatResidence: residence,
@@ -334,6 +341,28 @@ export default function ImmatriculationScreen() {
         <Labeled label="Nom *"><TextInput style={styles.input} value={nom} onChangeText={setNom} placeholder="Ex. Traoré" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Téléphone *"><TextInput style={styles.input} value={telephone} onChangeText={setTelephone} keyboardType="phone-pad" placeholder="Ex. +223 70 00 00 00" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Adresse à Bamako *"><TextInput style={[styles.input, styles.area]} value={adresse} onChangeText={setAdresse} placeholder="Quartier, rue, porte…" placeholderTextColor={colors.textFaint} multiline textAlignVertical="top" /></Labeled>
+        <Labeled label="Numéro NINA *">
+          <TextInput
+            style={styles.input}
+            value={numeroNina}
+            onChangeText={setNumeroNina}
+            placeholder="Ex. 10009101001633Z"
+            placeholderTextColor={colors.textFaint}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+        </Labeled>
+        <Labeled label="Numéro de carte *">
+          <TextInput
+            style={styles.input}
+            value={numeroCarte}
+            onChangeText={setNumeroCarte}
+            placeholder="Ex. IA0729431"
+            placeholderTextColor={colors.textFaint}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+        </Labeled>
 
         <Text style={styles.section}>Documents à joindre</Text>
         <Text style={styles.docHint}>Formats acceptés : PNG ou JPG · taille max 5 Mo. La capture se fait directement depuis la caméra pour améliorer la qualité.</Text>

@@ -527,6 +527,8 @@ create table if not exists public.vehicules (
   numero_chassis           text,                          -- n° de châssis / cadre
   numero_immatriculation   text,                          -- plaque
   numero_proprietaire      text,                          -- téléphone du propriétaire
+  qr_token                 text,                          -- token opaque stocké pour la résolution QR
+  qr_payload               text,                          -- payload QR lisible par le scanner
   photo_url                text,                          -- preuve de propriété (bucket privé)
   photo_identite_url       text,                          -- pièce d'identité du propriétaire (facultatif)
   vole                     boolean not null default false, -- déclaré volé ?
@@ -585,6 +587,8 @@ create table if not exists public.demandes_immatriculation (
   prenom                     text not null,
   telephone                  text not null,
   adresse                    text not null,
+  numero_nina                text,  -- déclaré par le demandeur (non vérifié par OCR pour l'instant)
+  numero_carte               text,  -- numéro de carte d'identité déclaré (idem)
   piece_identite_url         text,  -- carte biométrique / passeport / permis (recto)
   piece_identite_verso_url   text,  -- verso de la carte NINA (zone MRZ)
   certificat_residence_url   text,

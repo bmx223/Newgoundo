@@ -17,6 +17,8 @@ const baseRow: DemandeImmat = {
   prenom: 'Amadou',
   telephone: '+22370000000',
   adresse: 'Bamako',
+  numero_nina: '10009101001633Z',
+  numero_carte: 'IA0729431',
   piece_identite_url: 'user-1/imm-1-identite.jpg',
   piece_identite_verso_url: 'user-1/imm-1-identite-verso.jpg',
   certificat_residence_url: 'user-1/imm-1-residence.jpg',

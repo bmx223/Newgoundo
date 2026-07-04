@@ -161,6 +161,8 @@ export interface Database {
           numero_proprietaire: string | null;
           photo_url: string | null;
           photo_identite_url: string | null;
+          qr_token: string | null;
+          qr_payload: string | null;
           vole: boolean;
           date_vol: string | null;
           vol_tracking: string | null;
@@ -178,6 +180,8 @@ export interface Database {
           numero_proprietaire?: string | null;
           photo_url?: string | null;
           photo_identite_url?: string | null;
+          qr_token?: string | null;
+          qr_payload?: string | null;
           vole?: boolean;
           date_vol?: string | null;
           vol_tracking?: string | null;
@@ -194,6 +198,8 @@ export interface Database {
           prenom: string;
           telephone: string;
           adresse: string;
+          numero_nina: string | null;
+          numero_carte: string | null;
           piece_identite_url: string | null;
           piece_identite_verso_url: string | null;
           certificat_residence_url: string | null;
@@ -222,6 +228,8 @@ export interface Database {
           prenom: string;
           telephone: string;
           adresse: string;
+          numero_nina?: string | null;
+          numero_carte?: string | null;
           piece_identite_url?: string | null;
           piece_identite_verso_url?: string | null;
           certificat_residence_url?: string | null;

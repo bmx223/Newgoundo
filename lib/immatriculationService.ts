@@ -76,6 +76,8 @@ export interface DemandeImmatInput {
   prenom: string;
   telephone: string;
   adresse: string;
+  numeroNina?: string;
+  numeroCarte?: string;
   pieceIdentite?: PickedDoc | null;
   pieceIdentiteVerso?: PickedDoc | null;
   certificatResidence?: PickedDoc | null;
@@ -91,6 +93,8 @@ export interface DemandeImmat {
   prenom: string;
   telephone: string;
   adresse: string;
+  numero_nina: string | null;
+  numero_carte: string | null;
   piece_identite_url: string | null;
   piece_identite_verso_url: string | null;
   certificat_residence_url: string | null;
@@ -258,6 +262,8 @@ export async function submitDemandeImmatriculation(
       prenom: input.prenom,
       telephone: input.telephone,
       adresse: input.adresse,
+      numero_nina: input.numeroNina ?? null,
+      numero_carte: input.numeroCarte ?? null,
       piece_identite_url: input.pieceIdentite?.uri ?? null,
       piece_identite_verso_url: input.pieceIdentiteVerso?.uri ?? null,
       certificat_residence_url: input.certificatResidence?.uri ?? null,
@@ -298,6 +304,8 @@ export async function submitDemandeImmatriculation(
       prenom: input.prenom,
       telephone: input.telephone,
       adresse: input.adresse,
+      numero_nina: input.numeroNina ?? null,
+      numero_carte: input.numeroCarte ?? null,
       montant: IMMAT_FEE_FCFA,
       statut: 'en attente',
       statut_paiement: 'en_attente',
