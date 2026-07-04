@@ -341,28 +341,6 @@ export default function ImmatriculationScreen() {
         <Labeled label="Nom *"><TextInput style={styles.input} value={nom} onChangeText={setNom} placeholder="Ex. Traoré" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Téléphone *"><TextInput style={styles.input} value={telephone} onChangeText={setTelephone} keyboardType="phone-pad" placeholder="Ex. +223 70 00 00 00" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Adresse à Bamako *"><TextInput style={[styles.input, styles.area]} value={adresse} onChangeText={setAdresse} placeholder="Quartier, rue, porte…" placeholderTextColor={colors.textFaint} multiline textAlignVertical="top" /></Labeled>
-        <Labeled label="Numéro NINA *">
-          <TextInput
-            style={styles.input}
-            value={numeroNina}
-            onChangeText={setNumeroNina}
-            placeholder="Ex. 10009101001633Z"
-            placeholderTextColor={colors.textFaint}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-        </Labeled>
-        <Labeled label="Numéro de carte *">
-          <TextInput
-            style={styles.input}
-            value={numeroCarte}
-            onChangeText={setNumeroCarte}
-            placeholder="Ex. IA0729431"
-            placeholderTextColor={colors.textFaint}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-        </Labeled>
 
         <Text style={styles.section}>Documents à joindre</Text>
         <Text style={styles.docHint}>Formats acceptés : PNG ou JPG · taille max 5 Mo. La capture se fait directement depuis la caméra pour améliorer la qualité.</Text>
@@ -377,7 +355,30 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <GuidedCapture illustration={<IdCardExample variant="recto" />} label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)} />
+        <GuidedCapture illustration={<IdCardExample variant="recto" />} label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)}>
+          <Labeled label="Numéro NINA *">
+            <TextInput
+              style={styles.input}
+              value={numeroNina}
+              onChangeText={setNumeroNina}
+              placeholder="Ex. 29804517603248B"
+              placeholderTextColor={colors.textFaint}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+          </Labeled>
+          <Labeled label="Numéro de carte *">
+            <TextInput
+              style={styles.input}
+              value={numeroCarte}
+              onChangeText={setNumeroCarte}
+              placeholder="Ex. KM4517203"
+              placeholderTextColor={colors.textFaint}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+          </Labeled>
+        </GuidedCapture>
         <GuidedCapture illustration={<IdCardExample variant="verso" />} label="Pièce d'identité — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <GuidedCapture illustration={<VignetteExample />} label="Justificatif de propriété *" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
@@ -558,12 +559,15 @@ const GuidedCapture = ({
   doc,
   onPick,
   onClear,
+  children,
 }: {
   illustration: React.ReactNode;
   label: string;
   doc: PickedDoc | null;
   onPick: () => void;
   onClear: () => void;
+  /** Champs additionnels (ex. numéro NINA/carte) affichés dans le même cadre, entre le libellé et la photo. */
+  children?: React.ReactNode;
 }) => {
   const { colors, typography } = useTheme();
   const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
@@ -571,6 +575,7 @@ const GuidedCapture = ({
     <View style={styles.guidedBlock}>
       {illustration}
       <Text style={styles.guidedLabel}>{label}</Text>
+      {children}
       {doc ? (
         <View style={styles.docSelected}>
           <Text style={styles.docIcon}>🖼️</Text>
