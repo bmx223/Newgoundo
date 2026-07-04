@@ -168,9 +168,15 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
 
     # Nom déclaré = prénom ET nom du demandeur (l'un seul ne suffit pas).
     invoice_name = " ".join(part for part in [payload.applicant.prenom, payload.applicant.nom] if part).strip() or None
-    # Nom de référence de la pièce : MRZ prioritaire (fiable), repli sur OCR recto.
     recto_full = " ".join(part for part in [(nina_data or {}).get("prenom"), (nina_data or {}).get("nom")] if part).strip() or None
-    ref_name = mrz_full or recto_full
+    # La MRZ (mrz_valid, cf. plus haut) n'est prioritaire QUE si ses chiffres de
+    # contrôle sont valides — sinon son texte est aussi bruité que
+    # « SOUMAILAS         KSSS » (constaté en test réel sur une vraie carte),
+    # pas plus fiable que le recto. Sans cette garde, un OCR MRZ bruité
+    # pouvait à la fois échouer son propre contrôle ET être quand même utilisé
+    # pour rejeter le recto comme « non concordant » — un double signal de
+    # fraude tiré d'UNE SEULE lecture déjà connue pour ne pas être fiable.
+    ref_name = (mrz_full if mrz_valid else None) or recto_full
 
     # `is_consistent` a TROIS états : True (concordant), False (nom lu MAIS
     # différent = fraude), None (nom illisible sur la pièce = on ne peut pas
@@ -206,10 +212,13 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             "score_delta": 30,
         })
 
-    # Croisement recto ↔ MRZ : signal de fraude UNIQUEMENT si les deux ont été
-    # lus proprement et se contredisent (photo/recto remplacé sur une vraie carte).
+    # Croisement recto ↔ MRZ : signal de fraude UNIQUEMENT si la MRZ est FIABLE
+    # (chiffres de contrôle valides) ET contredit le recto. Une MRZ dont le
+    # contrôle échoue déjà est trop bruitée pour servir de preuve de fraude
+    # contre le recto — elle est déjà traitée comme un problème de qualité
+    # (verso_mrz_qualite_insuffisante), pas dupliquée ici comme second rejet.
     mrz_recto_mismatch = False
-    if mrz_full and recto_full and not name_similarity(mrz_full, recto_full)["is_consistent"]:
+    if mrz_valid and mrz_full and recto_full and not name_similarity(mrz_full, recto_full)["is_consistent"]:
         mrz_recto_mismatch = True
         checks.append({
             "code": "verso_recto_non_concordant",
