@@ -6,15 +6,28 @@ Micro-service qui ajoute l'**OCR** et la **détection de fraude par le contenu**
 l'Edge Function `analyze-immatriculation`.
 
 ## Contrôles implémentés
+- **3 types de pièce d'identité** au choix du citoyen (`document_type` dans le
+  payload) : carte biométrique NINA/CEDEAO (recto+verso), passeport (page
+  unique), permis de conduire (recto+verso) — chacun avec ses propres
+  mots-clés de bannière (voir `checks.py`, `DOCUMENT_KEYWORDS`).
 - **Netteté / flou** (variance du Laplacien) — le contrôle que le client ne peut pas faire de façon fiable.
-- **OCR** (Tesseract, français) — extraction du texte des documents.
-- **Cohérence du nom** — le nom du demandeur figure-t-il sur la pièce d'identité ?
+- **OCR** (EasyOCR si dispo, sinon Tesseract FR) — extraction du texte, limitée au recto pour la performance.
+- **Lecture de la zone MRZ** (PassportEye, chiffres de contrôle vérifiés
+  mathématiquement) — verso pour la carte biométrique/le permis, même page
+  que la photo pour le passeport (TD3). Absente sur un permis (pas de format
+  standard) → dégradation gracieuse, pas une erreur.
+- **Cohérence du nom** — recto ↔ MRZ ↔ nom déclaré par le demandeur, tolérante aux noms composés maliens.
 - **Falsification possible** (Error Level Analysis) — signal conservateur.
+- **Détection de quasi-doublon** (hash perceptuel) entre documents d'une même demande.
 
-> À renforcer ensuite : MRZ (passeport/CNI), champs structurés (LayoutLM),
-> détecteurs de falsification profonds, face-match + liveness, anti-réphoto.
-> Pour les pièces d'identité, envisager un SDK clé-en-main (Regula, BlinkID…)
-> exposé derrière le même endpoint `/v1/analyze`.
+> Espace de test hors app : `GET /test` (page HTML) + `POST /v1/test-card`
+> (upload direct recto/verso, sans créer de demande) — pratique pour valider
+> l'OCR/MRZ sur une vraie pièce avant de la tester dans l'app.
+
+> À renforcer ensuite : champs structurés (LayoutLM), détecteurs de
+> falsification profonds, face-match + liveness, anti-réphoto. Pour les
+> pièces d'identité, envisager un SDK clé-en-main (Regula, BlinkID…) exposé
+> derrière le même endpoint `/v1/analyze`.
 
 ## Lancer en local
 ```bash
@@ -52,10 +65,11 @@ uvicorn app.main:app --host 0.0.0.0 --port 8080
 > Render (~7 $/mois) ou migrer vers un VPS (voir ci-dessous) — le déploiement
 > est identique, seul l'hébergement change.
 
-> ℹ️ Par défaut, `easyocr` est **désactivé** dans `requirements.txt` (trop
-> gourmand en RAM pour un hébergement gratuit) ; le service utilise Tesseract,
-> plus léger. Si vous passez à un VPS avec ≥ 2 Go de RAM, décommentez la ligne
-> `easyocr` dans `requirements.txt` pour une meilleure précision OCR.
+> ℹ️ `easyocr` est **activé** par défaut dans `requirements.txt` (nettement
+> plus précis que Tesseract, notamment sur le texte flou/de petite taille) —
+> nécessite un VPS avec ≥ 2 Go de RAM. Sur un hébergement gratuit type Render
+> free (512 Mo), recommentez la ligne `easyocr` : le service bascule
+> automatiquement sur Tesseract si l'import échoue (voir `checks.py`, `_ocr_text`).
 
 ## Déployer — VPS (plus fiable pour la production)
 N'importe quel VPS avec Docker (Hetzner, DigitalOcean, Contabo…) fonctionne :

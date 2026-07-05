@@ -31,11 +31,12 @@ from pydantic import BaseModel
 
 from .checks import (
     BLUR_THRESHOLD,
+    DOCUMENT_TYPE_LABEL,
     analyze_document,
     cross_checks,
     name_similarity,
-    read_mrz_verso,
-    validate_nina_card,
+    read_mrz,
+    validate_identity_document,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -59,6 +60,7 @@ class Applicant(BaseModel):
 
 class AnalyzeIn(BaseModel):
     demande_id: str
+    document_type: str = "biometrique"  # biometrique | passeport | permis — choisi par le citoyen dans l'app
     documents: list[Document] = []
     applicant: Applicant = Applicant()
 
@@ -73,10 +75,14 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     if INFERENCE_SECRET and x_inference_secret != INFERENCE_SECRET:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
+    # biometrique / passeport / permis — détermine les mots-clés de bannière
+    # attendus (validate_identity_document) et où chercher la MRZ (ci-dessous).
+    document_type = payload.document_type if payload.document_type in DOCUMENT_TYPE_LABEL else "biometrique"
+
     per_doc: dict[str, dict] = {}
     ocr: dict[str, dict] = {}
-    nina_data: dict[str, object] | None = None
-    nina_validation: dict[str, object] = {
+    id_data: dict[str, object] | None = None
+    id_validation: dict[str, object] = {
         "is_valid_type": False,
         "is_expired": None,
         "extracted_data": {"nom": None, "prenom": None, "expiry": None},
@@ -98,21 +104,30 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
             per_doc[doc.kind] = res
 
             if doc.kind == "identite":
-                nina_validation = validate_nina_card(res.get("text") or "")
-                nina_data = nina_validation.get("extracted_data", {})
+                id_validation = validate_identity_document(res.get("text") or "", document_type)
+                id_data = id_validation.get("extracted_data", {})
+                # Le passeport tient sur UNE SEULE page : la bande MRZ (TD3) est
+                # au bas de la MÊME photo que le nom/la bannière — contrairement
+                # à la carte biométrique où elle est sur une photo séparée
+                # (verso). PassportEye détecte le format automatiquement.
+                if document_type == "passeport":
+                    mrz = read_mrz(content)
             elif doc.kind == "identite_verso":
-                mrz = read_mrz_verso(content)
+                # Carte biométrique : MRZ attendue (verso). Permis de conduire :
+                # pas de format MRZ standardisé — l'appel échoue simplement à
+                # en trouver une (mrz_found=False), dégradation normale.
+                mrz = read_mrz(content)
 
             ocr[doc.kind] = {
                 "texte": (res.get("text") or "")[:600],
                 "blur_score": res.get("blur_score"),
                 "phash": res.get("perceptual_hash"),
-                "is_valid_nina": nina_validation.get("is_valid_type") if doc.kind == "identite" else None,
-                "banner_ok": nina_validation.get("banner_ok") if doc.kind == "identite" else None,
-                "extracted_data": nina_validation.get("extracted_data", {}) if doc.kind == "identite" else None,
-                "is_expired": nina_validation.get("is_expired") if doc.kind == "identite" else None,
-                "invalid_reason": nina_validation.get("reason") if doc.kind == "identite" else None,
-                "mrz": mrz if doc.kind == "identite_verso" else None,
+                "is_valid_type": id_validation.get("is_valid_type") if doc.kind == "identite" else None,
+                "banner_ok": id_validation.get("banner_ok") if doc.kind == "identite" else None,
+                "extracted_data": id_validation.get("extracted_data", {}) if doc.kind == "identite" else None,
+                "is_expired": id_validation.get("is_expired") if doc.kind == "identite" else None,
+                "invalid_reason": id_validation.get("reason") if doc.kind == "identite" else None,
+                "mrz": mrz if doc.kind in ("identite", "identite_verso") and mrz.get("mrz_found") else None,
             }
 
     checks = cross_checks(per_doc, payload.applicant.model_dump())
@@ -146,14 +161,15 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     # « je n'arrive pas à LIRE la carte » avec « ce n'est PAS une carte ». ---
     banner_ok = bool(identite_ocr and identite_ocr.get("banner_ok") is True)
     mrz_valid = bool(mrz.get("mrz_found")) and bool(mrz.get("checks_ok"))
-    # Le document est-il bien une carte d'identité malienne ? (bannière OU MRZ).
-    # Indépendant de la lisibilité des champs — c'est ce qui distingue une vraie
-    # carte (même floue) d'un tout autre document (ex. une ordonnance).
+    # Le document est-il bien du type déclaré (bannière OU MRZ) ? Indépendant de
+    # la lisibilité des champs — c'est ce qui distingue une vraie pièce (même
+    # floue) d'un tout autre document (ex. une ordonnance médicale).
     right_document_type = banner_ok or mrz_valid
+    doc_type_label = DOCUMENT_TYPE_LABEL.get(document_type, "pièce d'identité malienne")
     if identite_ocr and not right_document_type:
         checks.append({
-            "code": "piece_identite_non_nina",
-            "label": "La pièce fournie ne ressemble pas à une carte d'identité malienne valide "
+            "code": "piece_identite_type_invalide",
+            "label": f"La pièce fournie ne ressemble pas à un(e) {doc_type_label} valide "
                       f"({identite_ocr.get('invalid_reason') or 'non déterminé'}).",
             "severity": "élevé",
             "score_delta": 80,
@@ -168,7 +184,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
 
     # Nom déclaré = prénom ET nom du demandeur (l'un seul ne suffit pas).
     invoice_name = " ".join(part for part in [payload.applicant.prenom, payload.applicant.nom] if part).strip() or None
-    recto_full = " ".join(part for part in [(nina_data or {}).get("prenom"), (nina_data or {}).get("nom")] if part).strip() or None
+    recto_full = " ".join(part for part in [(id_data or {}).get("prenom"), (id_data or {}).get("nom")] if part).strip() or None
     # La MRZ (mrz_valid, cf. plus haut) n'est prioritaire QUE si ses chiffres de
     # contrôle sont valides — sinon son texte est aussi bruité que
     # « SOUMAILAS         KSSS » (constaté en test réel sur une vraie carte),
@@ -236,7 +252,7 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
     # tranche), pour ne pas refuser une carte authentique mal photographiée. ---
     reject_reasons: list[str] = []
     if identite_ocr and not right_document_type:
-        reject_reasons.append("pièce d'identité non reconnue comme carte d'identité malienne valide")
+        reject_reasons.append(f"pièce d'identité non reconnue comme {doc_type_label} valide")
     if is_expired:
         reject_reasons.append("pièce d'identité expirée")
     if consistency.get("is_consistent") is False:  # nom LU mais différent (None = illisible ≠ fraude)
@@ -282,48 +298,59 @@ async def analyze(payload: AnalyzeIn, x_inference_secret: str | None = Header(de
 
 
 # --- Espace de test « hors app » -------------------------------------------
-# Permet d'envoyer directement des photos de carte d'identité (recto/verso)
+# Permet d'envoyer directement des photos de pièce d'identité (recto/verso)
 # au service, sans passer par une demande d'immatriculation complète (5
 # documents, écriture en base). Utile pour entraîner/valider le traitement
-# OCR + MRZ sur de vraies cartes avant de les tester dans l'app. Protégé par
-# le même secret que /v1/analyze.
+# OCR + MRZ sur de vraies pièces avant de les tester dans l'app. Protégé par
+# le même secret que /v1/analyze. Couvre les 3 types (biometrique/passeport/
+# permis) via le même paramètre document_type que /v1/analyze.
 
 @app.post("/v1/test-card")
 async def test_card(
     recto: UploadFile = File(...),
     verso: UploadFile | None = File(None),
+    document_type: str = Form("biometrique"),
     nom_declare: str = Form(""),
     prenom_declare: str = Form(""),
     x_inference_secret: str | None = Header(default=None),
 ) -> dict:
     if INFERENCE_SECRET and x_inference_secret != INFERENCE_SECRET:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    if document_type not in DOCUMENT_TYPE_LABEL:
+        document_type = "biometrique"
 
     recto_bytes = await recto.read()
     recto_res = analyze_document("identite", recto_bytes)
-    nina = validate_nina_card(recto_res.get("text") or "")
+    id_validation = validate_identity_document(recto_res.get("text") or "", document_type)
+    # Passeport : la MRZ (TD3) est sur la MÊME page que la photo/le nom.
+    recto_mrz = read_mrz(recto_bytes) if document_type == "passeport" else {"mrz_found": False}
 
     result: dict = {
+        "document_type": document_type,
         "recto": {
             "texte_ocr": recto_res.get("text"),
             "blur_score": recto_res.get("blur_score"),
             "ela_score": recto_res.get("ela_score"),
-            "banniere_reconnue": nina.get("banner_ok"),
-            "nom_extrait": nina.get("extracted_data", {}).get("nom"),
-            "prenom_extrait": nina.get("extracted_data", {}).get("prenom"),
-            "date_expiration": nina.get("extracted_data", {}).get("expiry"),
-            "expiree": nina.get("is_expired"),
-            "motif_si_invalide": nina.get("reason"),
+            "banniere_reconnue": id_validation.get("banner_ok"),
+            "nom_extrait": id_validation.get("extracted_data", {}).get("nom"),
+            "prenom_extrait": id_validation.get("extracted_data", {}).get("prenom"),
+            "date_expiration": id_validation.get("extracted_data", {}).get("expiry"),
+            "expiree": id_validation.get("is_expired"),
+            "motif_si_invalide": id_validation.get("reason"),
+            "mrz_meme_page": recto_mrz if recto_mrz.get("mrz_found") else None,
         },
         "verso": None,
         "coherence_recto_verso": None,
         "coherence_nom_declare": None,
     }
 
+    # MRZ effective pour la cohérence : verso (biométrique/permis) ou même
+    # page que le recto (passeport).
+    mrz = recto_mrz
     if verso is not None:
         verso_bytes = await verso.read()
         verso_res = analyze_document("identite_verso", verso_bytes)
-        mrz = read_mrz_verso(verso_bytes)
+        mrz = read_mrz(verso_bytes)
         result["verso"] = {
             "blur_score": verso_res.get("blur_score"),
             "mrz_trouvee": mrz.get("mrz_found"),
@@ -335,17 +362,15 @@ async def test_card(
             "date_expiration": mrz.get("expiration"),
             "numero_document": mrz.get("numero_document"),
         }
-        mrz_full = " ".join(p for p in [mrz.get("prenom"), mrz.get("nom")] if p).strip()
-        recto_full = " ".join(p for p in [nina.get("extracted_data", {}).get("prenom"), nina.get("extracted_data", {}).get("nom")] if p).strip()
-        if mrz_full and recto_full:
-            result["coherence_recto_verso"] = name_similarity(mrz_full, recto_full)
+
+    mrz_full = " ".join(p for p in [mrz.get("prenom"), mrz.get("nom")] if p).strip()
+    recto_full = " ".join(p for p in [id_validation.get("extracted_data", {}).get("prenom"), id_validation.get("extracted_data", {}).get("nom")] if p).strip()
+    if mrz_full and recto_full and verso is not None:
+        result["coherence_recto_verso"] = name_similarity(mrz_full, recto_full)
 
     declared = " ".join(p for p in [prenom_declare, nom_declare] if p).strip()
     if declared:
-        ref = " ".join(p for p in [
-            (result["verso"] or {}).get("prenom_extrait") if result["verso"] else None,
-            (result["verso"] or {}).get("nom_extrait") if result["verso"] else None,
-        ] if p).strip() or " ".join(p for p in [nina.get("extracted_data", {}).get("prenom"), nina.get("extracted_data", {}).get("nom")] if p).strip()
+        ref = mrz_full or recto_full
         if ref:
             result["coherence_nom_declare"] = name_similarity(ref, declared)
 
@@ -363,7 +388,7 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
   h1 { font-size: 20px; }
   .field { margin-bottom: 16px; }
   label { display: block; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
-  input[type=file], input[type=text], input[type=password] { width: 100%; padding: 10px; border: 1px solid #E2E8F0; border-radius: 8px; box-sizing: border-box; }
+  input[type=file], input[type=text], input[type=password], select { width: 100%; padding: 10px; border: 1px solid #E2E8F0; border-radius: 8px; box-sizing: border-box; background: #fff; }
   button { background: #0B6E5F; color: #fff; border: none; padding: 12px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; }
   button:disabled { opacity: 0.6; }
   pre { background: #0F172A; color: #E8EEF6; padding: 16px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
@@ -371,8 +396,8 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-  <h1>🪪 GOUNDO — Test carte d'identité (hors app)</h1>
-  <p class="hint">Envoie directement une photo de carte au service, sans passer par une demande d'immatriculation. Pour entraîner/valider l'OCR + la MRZ sur de vraies cartes.</p>
+  <h1>🪪 GOUNDO — Test pièce d'identité (hors app)</h1>
+  <p class="hint">Envoie directement une photo de pièce d'identité au service, sans passer par une demande d'immatriculation. Pour entraîner/valider l'OCR + la MRZ sur de vraies pièces (carte biométrique, passeport, permis de conduire).</p>
 
   <form id="f">
     <div class="field">
@@ -380,10 +405,18 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
       <input type="password" name="secret" required>
     </div>
     <div class="field">
-      <label>Recto (obligatoire)</label>
-      <input type="file" name="recto" accept="image/*" required>
+      <label>Type de pièce</label>
+      <select name="document_type" id="docType">
+        <option value="biometrique">Carte biométrique (NINA/CEDEAO)</option>
+        <option value="passeport">Passeport</option>
+        <option value="permis">Permis de conduire</option>
+      </select>
     </div>
     <div class="field">
+      <label id="rectoLabel">Recto (obligatoire)</label>
+      <input type="file" name="recto" accept="image/*" required>
+    </div>
+    <div class="field" id="versoField">
       <label>Verso (optionnel — pour tester la MRZ)</label>
       <input type="file" name="verso" accept="image/*">
     </div>
@@ -405,6 +438,16 @@ TEST_PAGE_HTML = """<!DOCTYPE html>
 const form = document.getElementById('f');
 const out = document.getElementById('out');
 const btn = document.getElementById('btn');
+const docType = document.getElementById('docType');
+const versoField = document.getElementById('versoField');
+const rectoLabel = document.getElementById('rectoLabel');
+function updateFieldsForType() {
+  const isPasseport = docType.value === 'passeport';
+  versoField.style.display = isPasseport ? 'none' : 'block';
+  rectoLabel.textContent = isPasseport ? 'Page d\\'identité (obligatoire — contient photo + nom + MRZ)' : 'Recto (obligatoire)';
+}
+docType.addEventListener('change', updateFieldsForType);
+updateFieldsForType();
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(form);

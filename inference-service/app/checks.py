@@ -8,8 +8,10 @@ Le score_delta est additionné au score de risque côté Edge Function.
 Implémenté ici (fiable, sans modèle commercial) :
 - Netteté (flou) par variance du Laplacien — LE contrôle que le client ne peut pas faire.
 - OCR (EasyOCR si dispo, sinon Tesseract FR) pour extraire le texte.
-- Validation de carte NINA malienne (bannière + champs NOM/PRÉNOM), tolérante
-  à une qualité d'image moyenne (recherche floue de la bannière officielle).
+- Validation de pièce d'identité malienne — carte biométrique NINA/CEDEAO,
+  passeport, OU permis de conduire selon le choix du citoyen (bannière +
+  champs NOM/PRÉNOM), tolérante à une qualité d'image moyenne (recherche
+  floue de la bannière officielle propre à chaque type).
 - Cohérence du nom déclaré vs nom extrait — tolérante aux noms composés
   maliens (plusieurs prénoms / particules) via token_set_ratio + repli
   accents/casse, tout en exigeant un recouvrement minimal de mots.
@@ -17,8 +19,10 @@ Implémenté ici (fiable, sans modèle commercial) :
 - Falsification possible par Error Level Analysis (ELA) — signal conservateur.
 - Hash perceptuel (average-hash, NON haché cryptographiquement) pour permettre
   une comparaison de similarité (distance de Hamming) entre documents.
-- Lecture de la zone MRZ (verso carte NINA) via PassportEye — chiffres de
-  contrôle vérifiés mathématiquement, nom croisé avec le recto et le nom déclaré.
+- Lecture de la zone MRZ via PassportEye (verso pour la carte biométrique et
+  le permis, même page pour le passeport ; absente sur un permis, dégradation
+  normale) — chiffres de contrôle vérifiés mathématiquement, nom croisé avec
+  l'OCR et le nom déclaré.
 
 Principe de sécurité : en cas de doute (OCR illisible, champs manquants),
 on renvoie systématiquement is_valid_type/is_consistent = False. Le système
@@ -60,6 +64,22 @@ NINA_KEYWORDS = [
     "CEDEAO",
     "ECOWAS",
 ]
+PASSEPORT_KEYWORDS = ["PASSEPORT", "PASSPORT"]
+PERMIS_KEYWORDS = ["PERMIS DE CONDUIRE", "DRIVING LICENCE", "DRIVING LICENSE", "PERMIS"]
+
+# Mots-clés de type propres à chaque pièce d'identité — le citoyen choisit son
+# type dans l'app (voir app/immatriculation/index.tsx) ; la validation applique
+# le bon jeu de mots-clés en conséquence.
+DOCUMENT_KEYWORDS: dict[str, list[str]] = {
+    "biometrique": NINA_KEYWORDS,
+    "passeport": PASSEPORT_KEYWORDS,
+    "permis": PERMIS_KEYWORDS,
+}
+DOCUMENT_TYPE_LABEL = {
+    "biometrique": "carte d'identité malienne (NINA/CEDEAO)",
+    "passeport": "passeport malien",
+    "permis": "permis de conduire malien",
+}
 
 # Seuils de cohérence des noms (voir name_similarity). token_set_ratio est
 # nettement plus tolérant aux noms composés / prénoms multiples maliens que
@@ -193,16 +213,18 @@ def _fold_accents(text: str) -> str:
     return "".join(c for c in normalized if not unicodedata.combining(c))
 
 
-def _looks_like_nina_card(text: str) -> bool:
+def _looks_like_document(text: str, doc_type: str = "biometrique") -> bool:
     """
     Détection tolérante (correspondance floue) du type de document : bannière
-    « RÉPUBLIQUE DU MALI » OU un mot-clé NINA/CEDEAO (l'un des deux suffit).
+    « RÉPUBLIQUE DU MALI » OU un mot-clé propre au type choisi (biométrique :
+    NINA/CEDEAO ; passeport : PASSEPORT/PASSPORT ; permis : PERMIS DE CONDUIRE).
+    L'un des deux suffit.
 
     Exiger les DEUX à la fois (comme avant) est trop strict : sur une photo
-    réelle, le haut de la carte (bannière) ou le titre (NINA/CEDEAO) peut être
-    coupé, flou ou surexposé indépendamment l'un de l'autre — observé en test
-    réel sur une carte authentique où la bannière n'apparaissait pas du tout
-    dans le texte OCR alors que « CEDEAO » restait lisible.
+    réelle, le haut du document (bannière) ou le titre peut être coupé, flou
+    ou surexposé indépendamment l'un de l'autre — observé en test réel sur une
+    carte authentique où la bannière n'apparaissait pas du tout dans le texte
+    OCR alors que « CEDEAO » restait lisible.
 
     Comparaison sur les LETTRES SEULES (espaces/ponctuation retirés avant le
     matching flou) : la ponctuation résiduelle de l'OCR (ex. « CEDE] AO » au
@@ -215,11 +237,12 @@ def _looks_like_nina_card(text: str) -> bool:
     if not letters_only:
         return False
     has_republique = fuzz.partial_ratio("REPUBLIQUEDUMALI", letters_only) >= BANNER_MATCH_THRESHOLD
-    has_nina = any(
+    keywords = DOCUMENT_KEYWORDS.get(doc_type, NINA_KEYWORDS)
+    has_keyword = any(
         fuzz.partial_ratio("".join(c for c in _fold_accents(keyword).upper() if c.isalpha()), letters_only) >= BANNER_MATCH_THRESHOLD
-        for keyword in NINA_KEYWORDS
+        for keyword in keywords
     )
-    return has_republique or has_nina
+    return has_republique or has_keyword
 
 
 # Mots qui trahissent un LIBELLÉ ou un autre champ (jamais un nom/prénom) : sert
@@ -229,6 +252,8 @@ _NAME_STOPWORDS = (
     "NAISSANCE", "BIRTH", "LIEU", "PLACE", "DELIVRANCE", "ISSUE", "EXPIR",
     "PROFESSION", "OCCUPATION", "SIGNATURE", "MINISTRE", "NINA", "CARTE",
     "REPUBLIQUE", "MALI", "DATE", "CEDEAO", "ECOWAS", "CARD", "NUMERO", "NUMBER",
+    "PASSEPORT", "PASSPORT", "PERMIS", "CONDUIRE", "DRIVING", "LICENCE", "LICENSE",
+    "CATEGORIE", "CATEGORY", "AUTORITE", "AUTHORITY",
 )
 
 
@@ -323,9 +348,12 @@ def _extract_names_positional(lines: list[str]) -> tuple[str | None, str | None]
     return nom, prenom
 
 
-def validate_nina_card(extracted_text: str) -> dict[str, Any]:
+def validate_identity_document(extracted_text: str, doc_type: str = "biometrique") -> dict[str, Any]:
     """
-    Valide un document de type carte NINA malienne à partir du texte OCR.
+    Valide une pièce d'identité (carte biométrique NINA/CEDEAO, passeport, ou
+    permis de conduire — selon `doc_type`, choisi par le citoyen dans l'app) à
+    partir du texte OCR. Même logique pour les 3 types, seuls les mots-clés de
+    bannière recherchés changent (voir DOCUMENT_KEYWORDS).
 
     Principe fail-safe : si l'OCR ne parvient pas à lire la bannière officielle
     OU les champs NOM/PRÉNOM, `is_valid_type` est explicitement `False` — on ne
@@ -335,7 +363,7 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
     normalized = re.sub(r"\s+", " ", _fold_accents(raw)).strip().upper()
 
     if not normalized:
-        logger.warning("validate_nina_card: texte OCR vide -> is_valid_type=False (fail-safe)")
+        logger.warning("validate_identity_document(%s): texte OCR vide -> is_valid_type=False (fail-safe)", doc_type)
         return {
             "is_valid_type": False,
             "banner_ok": False,
@@ -344,7 +372,7 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
             "reason": "ocr_vide",
         }
 
-    banner_ok = _looks_like_nina_card(raw)
+    banner_ok = _looks_like_document(raw, doc_type)
 
     lines = [l.strip() for l in raw.splitlines() if l.strip()]
     nom = _extract_labeled_value(lines, _is_nom_label)
@@ -377,8 +405,8 @@ def validate_nina_card(extracted_text: str) -> dict[str, Any]:
 
     if not is_valid_type:
         logger.warning(
-            "validate_nina_card: document jugé invalide (banniere_ok=%s, nom=%r, prenom=%r) motif=%s",
-            banner_ok, nom, prenom, reason,
+            "validate_identity_document(%s): document jugé invalide (banniere_ok=%s, nom=%r, prenom=%r) motif=%s",
+            doc_type, banner_ok, nom, prenom, reason,
         )
 
     expiry_text = expiry.isoformat() if isinstance(expiry, date) else None
@@ -443,33 +471,18 @@ def name_similarity(name_a: str, name_b: str) -> dict[str, Any]:
     }
 
 
-def verify_document_consistency(nina_data: dict[str, Any], invoice_name: str | None) -> dict[str, Any]:
-    """Compare le nom extrait de la carte NINA avec le nom déclaré par le demandeur."""
-    if not invoice_name or not invoice_name.strip():
-        logger.warning("verify_document_consistency: aucun nom déclaré fourni -> is_consistent=False (fail-safe)")
-        return {"is_consistent": False, "similarity_score": 0, "method": "nom_declare_absent"}
-
-    nina_full = " ".join(part for part in [nina_data.get("prenom"), nina_data.get("nom")] if part).strip()
-    if not nina_full:
-        logger.warning("verify_document_consistency: nom illisible sur la pièce -> is_consistent=False (fail-safe)")
-        return {"is_consistent": False, "similarity_score": 0, "method": "nom_piece_illisible"}
-
-    result = name_similarity(nina_full, invoice_name)
-    if not result["is_consistent"]:
-        logger.warning(
-            "verify_document_consistency: NOM NON CONCORDANT — carte=%r declare=%r sort=%s set=%s partages=%s",
-            nina_full, invoice_name, result.get("sort_score"), result.get("set_score"), result.get("shared_tokens"),
-        )
-    return result
-
-
-def read_mrz_verso(content: bytes) -> dict[str, Any]:
+def read_mrz(content: bytes) -> dict[str, Any]:
     """
-    Lit la zone MRZ (bande de texte normalisée ICAO 9303) au verso de la carte
-    NINA, via PassportEye (localisation + OCR de la bande + vérification des
-    chiffres de contrôle intégrés au format — falsifier un champ sans recalculer
-    le bon chiffre de contrôle devient détectable mathématiquement, sans base
-    de données externe).
+    Lit la zone MRZ (bande de texte normalisée ICAO 9303) via PassportEye —
+    localisation + OCR de la bande + vérification des chiffres de contrôle
+    intégrés au format (falsifier un champ sans recalculer le bon chiffre de
+    contrôle devient détectable mathématiquement, sans base de données externe).
+    PassportEye détecte automatiquement le format (TD1 3 lignes — carte
+    biométrique, verso — ou TD3 2 lignes — passeport, même page que la photo).
+
+    Sur un permis de conduire (pas de format MRZ standardisé), l'appel échoue
+    simplement à trouver une bande — mrz_found=False, dégradation normale, pas
+    une erreur.
 
     Fail-safe : toute erreur (bande absente, illisible) renvoie mrz_found=False
     plutôt que de lever une exception — l'absence de MRZ ne doit jamais faire
@@ -483,7 +496,7 @@ def read_mrz_verso(content: bytes) -> dict[str, Any]:
             return {"mrz_found": False}
         data = mrz.to_dict()
     except Exception as exc:
-        logger.warning("read_mrz_verso: lecture MRZ impossible: %s", exc)
+        logger.warning("read_mrz: lecture MRZ impossible: %s", exc)
         return {"mrz_found": False}
 
     nom = (data.get("surname") or "").strip() or None
@@ -494,7 +507,7 @@ def read_mrz_verso(content: bytes) -> dict[str, Any]:
 
     if not checks_ok:
         logger.warning(
-            "read_mrz_verso: chiffres de contrôle MRZ invalides (falsification possible) — %s",
+            "read_mrz: chiffres de contrôle MRZ invalides (falsification possible) — %s",
             {k: data.get(k) for k in ("valid_number", "valid_date_of_birth", "valid_expiration_date", "valid_composite")},
         )
 
@@ -526,8 +539,8 @@ def cross_checks(per_doc: dict[str, dict], applicant: dict) -> list[dict]:
             })
 
     # 2) Le nom du demandeur figure-t-il sur la pièce d'identité ? (contrôle
-    # secondaire, plus permissif que verify_document_consistency — celui-ci
-    # reste la barrière primaire de cohérence des noms.)
+    # secondaire, plus permissif que la comparaison de noms faite dans
+    # main.py — celle-ci reste la barrière primaire de cohérence des noms.)
     idr = per_doc.get("identite")
     full = f"{applicant.get('prenom', '')} {applicant.get('nom', '')}".strip()
     nom = (applicant.get("nom") or "").strip()
