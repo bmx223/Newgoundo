@@ -69,6 +69,9 @@ export async function validateDocQuality(doc: PickedDoc): Promise<string | null>
   return null;
 }
 
+/** Type de pièce d'identité choisi par le citoyen — détermine quels champs/photos sont demandés. */
+export type TypePieceIdentite = 'biometrique' | 'passeport' | 'permis';
+
 export interface DemandeImmatInput {
   userId: string;
   typeEngin?: string; // moto / tricycle
@@ -76,8 +79,14 @@ export interface DemandeImmatInput {
   prenom: string;
   telephone: string;
   adresse: string;
+  typePieceIdentite?: TypePieceIdentite;
   numeroNina?: string;
   numeroCarte?: string;
+  numeroPasseport?: string;
+  dateExpirationPasseport?: string;
+  numeroPermis?: string;
+  categoriePermis?: string;
+  dateExpirationPermis?: string;
   pieceIdentite?: PickedDoc | null;
   pieceIdentiteVerso?: PickedDoc | null;
   certificatResidence?: PickedDoc | null;
@@ -93,8 +102,14 @@ export interface DemandeImmat {
   prenom: string;
   telephone: string;
   adresse: string;
+  type_piece_identite: TypePieceIdentite;
   numero_nina: string | null;
   numero_carte: string | null;
+  numero_passeport: string | null;
+  date_expiration_passeport: string | null;
+  numero_permis: string | null;
+  categorie_permis: string | null;
+  date_expiration_permis: string | null;
   piece_identite_url: string | null;
   piece_identite_verso_url: string | null;
   certificat_residence_url: string | null;
@@ -262,8 +277,14 @@ export async function submitDemandeImmatriculation(
       prenom: input.prenom,
       telephone: input.telephone,
       adresse: input.adresse,
+      type_piece_identite: input.typePieceIdentite ?? 'biometrique',
       numero_nina: input.numeroNina ?? null,
       numero_carte: input.numeroCarte ?? null,
+      numero_passeport: input.numeroPasseport ?? null,
+      date_expiration_passeport: input.dateExpirationPasseport ?? null,
+      numero_permis: input.numeroPermis ?? null,
+      categorie_permis: input.categoriePermis ?? null,
+      date_expiration_permis: input.dateExpirationPermis ?? null,
       piece_identite_url: input.pieceIdentite?.uri ?? null,
       piece_identite_verso_url: input.pieceIdentiteVerso?.uri ?? null,
       certificat_residence_url: input.certificatResidence?.uri ?? null,
@@ -304,8 +325,14 @@ export async function submitDemandeImmatriculation(
       prenom: input.prenom,
       telephone: input.telephone,
       adresse: input.adresse,
+      type_piece_identite: input.typePieceIdentite ?? 'biometrique',
       numero_nina: input.numeroNina ?? null,
       numero_carte: input.numeroCarte ?? null,
+      numero_passeport: input.numeroPasseport ?? null,
+      date_expiration_passeport: input.dateExpirationPasseport ?? null,
+      numero_permis: input.numeroPermis ?? null,
+      categorie_permis: input.categoriePermis ?? null,
+      date_expiration_permis: input.dateExpirationPermis ?? null,
       montant: IMMAT_FEE_FCFA,
       statut: 'en attente',
       statut_paiement: 'en_attente',

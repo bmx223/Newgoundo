@@ -587,10 +587,16 @@ create table if not exists public.demandes_immatriculation (
   prenom                     text not null,
   telephone                  text not null,
   adresse                    text not null,
-  numero_nina                text,  -- déclaré par le demandeur (non vérifié par OCR pour l'instant)
-  numero_carte               text,  -- numéro de carte d'identité déclaré (idem)
-  piece_identite_url         text,  -- carte biométrique / passeport / permis (recto)
-  piece_identite_verso_url   text,  -- verso de la carte NINA (zone MRZ)
+  type_piece_identite        text not null default 'biometrique',  -- biometrique / passeport / permis
+  numero_nina                text,  -- carte biométrique : déclaré par le demandeur
+  numero_carte               text,  -- carte biométrique : numéro de carte déclaré
+  numero_passeport           text,
+  date_expiration_passeport  date,
+  numero_permis              text,
+  categorie_permis           text,
+  date_expiration_permis     date,
+  piece_identite_url         text,  -- recto (biométrique/permis) ou page unique (passeport)
+  piece_identite_verso_url   text,  -- verso (biométrique : zone MRZ ; permis) — non utilisé pour le passeport
   certificat_residence_url   text,
   justificatif_propriete_url text,  -- facture d'achat ou vignette
   dmc_url                    text,  -- Déclaration de Mise en Circulation remplie et signée
@@ -600,6 +606,9 @@ create table if not exists public.demandes_immatriculation (
   created_at                 timestamptz not null default now(),
   updated_at                 timestamptz not null default now()
 );
+alter table public.demandes_immatriculation drop constraint if exists demandes_immat_type_piece_check;
+alter table public.demandes_immatriculation add constraint demandes_immat_type_piece_check
+  check (type_piece_identite in ('biometrique', 'passeport', 'permis'));
 create index if not exists demandes_immat_user_id_idx on public.demandes_immatriculation(user_id);
 
 drop trigger if exists trg_demandes_immat_updated_at on public.demandes_immatriculation;

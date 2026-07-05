@@ -1,8 +1,11 @@
 /**
  * Demande d'immatriculation (motos / tricycles) — Bamako.
- * Formulaire épuré et mobile : infos du demandeur + 5 documents (pièce d'identité
- * recto + verso, certificat de résidence, justificatif de propriété, DMC remplie
- * et signée), avec validation stricte des fichiers (PDF/PNG/JPG, ≤ 5 Mo).
+ * Formulaire épuré et mobile : infos du demandeur + documents. Le citoyen
+ * choisit sa pièce d'identité (carte biométrique recto+verso+NINA, passeport
+ * une page, ou permis de conduire recto+verso) — champs et photos demandés
+ * adaptés en conséquence — puis certificat de résidence, justificatif de
+ * propriété, DMC remplie et signée. Validation stricte des fichiers
+ * (PDF/PNG/JPG, ≤ 5 Mo).
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform, Linking, Modal } from 'react-native';
@@ -23,6 +26,7 @@ import {
   IMMAT_FEE_FCFA,
   PickedDoc,
   DemandeImmat,
+  TypePieceIdentite,
   getImmatSubmissionFeedback,
 } from '../../lib/immatriculationService';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
@@ -37,6 +41,12 @@ function notify(title: string, message: string) {
 const ENGINS = [
   { id: 'moto', label: '🏍️ Moto' },
   { id: 'tricycle', label: '🛺 Tricycle' },
+];
+
+const PIECES_IDENTITE: Array<{ id: TypePieceIdentite; label: string }> = [
+  { id: 'biometrique', label: '🪪 Carte biométrique' },
+  { id: 'passeport', label: '📘 Passeport' },
+  { id: 'permis', label: '🚗 Permis de conduire' },
 ];
 
 // Compte de test autorisé à créer plusieurs demandes (le reste : 1 seule par personne).
@@ -70,8 +80,14 @@ export default function ImmatriculationScreen() {
   const [prenom, setPrenom] = useState('');
   const [telephone, setTelephone] = useState('');
   const [adresse, setAdresse] = useState('');
+  const [typePieceIdentite, setTypePieceIdentite] = useState<TypePieceIdentite>('biometrique');
   const [numeroNina, setNumeroNina] = useState('');
   const [numeroCarte, setNumeroCarte] = useState('');
+  const [numeroPasseport, setNumeroPasseport] = useState('');
+  const [dateExpirationPasseport, setDateExpirationPasseport] = useState('');
+  const [numeroPermis, setNumeroPermis] = useState('');
+  const [categoriePermis, setCategoriePermis] = useState('');
+  const [dateExpirationPermis, setDateExpirationPermis] = useState('');
   const [pieceIdentite, setPieceIdentite] = useState<PickedDoc | null>(null);
   const [pieceIdentiteVerso, setPieceIdentiteVerso] = useState<PickedDoc | null>(null);
   const [residence, setResidence] = useState<PickedDoc | null>(null);
@@ -100,7 +116,10 @@ export default function ImmatriculationScreen() {
 
   const resetForm = () => {
     setTypeEngin('moto'); setNom(''); setPrenom(''); setTelephone(''); setAdresse('');
+    setTypePieceIdentite('biometrique');
     setNumeroNina(''); setNumeroCarte('');
+    setNumeroPasseport(''); setDateExpirationPasseport('');
+    setNumeroPermis(''); setCategoriePermis(''); setDateExpirationPermis('');
     setPieceIdentite(null); setPieceIdentiteVerso(null); setResidence(null); setPropriete(null); setDmc(null);
   };
 
@@ -182,10 +201,24 @@ export default function ImmatriculationScreen() {
     const phoneErr = validatePhone(telephone);
     if (phoneErr) return notify('Téléphone', phoneErr);
     if (!adresse.trim()) return notify('Champs requis', 'Indiquez votre adresse à Bamako.');
-    if (!numeroNina.trim()) return notify('Champs requis', 'Indiquez votre numéro NINA.');
-    if (!numeroCarte.trim()) return notify('Champs requis', 'Indiquez le numéro de votre carte d’identité.');
-    if (!pieceIdentite) return notify('Document requis', 'Ajoutez le recto de votre pièce d’identité.');
-    if (!pieceIdentiteVerso) return notify('Document requis', 'Ajoutez le verso de votre pièce d’identité.');
+
+    if (typePieceIdentite === 'biometrique') {
+      if (!numeroNina.trim()) return notify('Champs requis', 'Indiquez votre numéro NINA.');
+      if (!numeroCarte.trim()) return notify('Champs requis', 'Indiquez le numéro de votre carte d’identité.');
+      if (!pieceIdentite) return notify('Document requis', 'Ajoutez le recto de votre carte biométrique.');
+      if (!pieceIdentiteVerso) return notify('Document requis', 'Ajoutez le verso de votre carte biométrique.');
+    } else if (typePieceIdentite === 'passeport') {
+      if (!numeroPasseport.trim()) return notify('Champs requis', 'Indiquez le numéro de votre passeport.');
+      if (!dateExpirationPasseport.trim()) return notify('Champs requis', "Indiquez la date d'expiration de votre passeport.");
+      if (!pieceIdentite) return notify('Document requis', 'Ajoutez la photo de la page d’identité de votre passeport.');
+    } else {
+      if (!numeroPermis.trim()) return notify('Champs requis', 'Indiquez le numéro de votre permis de conduire.');
+      if (!categoriePermis.trim()) return notify('Champs requis', 'Indiquez la catégorie de votre permis de conduire.');
+      if (!dateExpirationPermis.trim()) return notify('Champs requis', "Indiquez la date d'expiration de votre permis.");
+      if (!pieceIdentite) return notify('Document requis', 'Ajoutez le recto de votre permis de conduire.');
+      if (!pieceIdentiteVerso) return notify('Document requis', 'Ajoutez le verso de votre permis de conduire.');
+    }
+
     if (!residence) return notify('Document requis', 'Ajoutez le certificat de résidence.');
     if (!propriete) return notify('Document requis', 'Ajoutez le justificatif de propriété.');
     if (!dmc) return notify('Document requis', 'Ajoutez le formulaire DMC rempli et signé.');
@@ -201,8 +234,14 @@ export default function ImmatriculationScreen() {
         prenom: prenom.trim(),
         telephone: telephone.trim(),
         adresse: adresse.trim(),
+        typePieceIdentite,
         numeroNina: numeroNina.trim(),
         numeroCarte: numeroCarte.trim(),
+        numeroPasseport: numeroPasseport.trim(),
+        dateExpirationPasseport: dateExpirationPasseport.trim(),
+        numeroPermis: numeroPermis.trim(),
+        categoriePermis: categoriePermis.trim(),
+        dateExpirationPermis: dateExpirationPermis.trim(),
         pieceIdentite,
         pieceIdentiteVerso,
         certificatResidence: residence,
@@ -342,6 +381,24 @@ export default function ImmatriculationScreen() {
         <Labeled label="Téléphone *"><TextInput style={styles.input} value={telephone} onChangeText={setTelephone} keyboardType="phone-pad" placeholder="Ex. +223 70 00 00 00" placeholderTextColor={colors.textFaint} /></Labeled>
         <Labeled label="Adresse à Bamako *"><TextInput style={[styles.input, styles.area]} value={adresse} onChangeText={setAdresse} placeholder="Quartier, rue, porte…" placeholderTextColor={colors.textFaint} multiline textAlignVertical="top" /></Labeled>
 
+        <Text style={styles.section}>Quelle pièce d'identité utilisez-vous ?</Text>
+        <View style={styles.pieceRow}>
+          {PIECES_IDENTITE.map((p) => {
+            const sel = typePieceIdentite === p.id;
+            return (
+              <TouchableOpacity
+                key={p.id}
+                style={[styles.pieceChip, sel && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                onPress={() => setTypePieceIdentite(p.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: sel }}
+              >
+                <Text style={[styles.pieceText, sel && { color: colors.white }]}>{p.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
         <Text style={styles.section}>Documents à joindre</Text>
         <Text style={styles.docHint}>Formats acceptés : PNG ou JPG · taille max 5 Mo. La capture se fait directement depuis la caméra pour améliorer la qualité.</Text>
         <TouchableOpacity onPress={() => setGuideVisible(true)} accessibilityRole="button" accessibilityLabel="Voir le guide de capture">
@@ -355,31 +412,97 @@ export default function ImmatriculationScreen() {
         ) : null}
         {analyzing ? <View style={styles.analysisRow}><ActivityIndicator color={colors.primary} /><Text style={styles.analysisText}>Analyse IA en cours…</Text></View> : null}
 
-        <GuidedCapture illustration={<IdCardExample variant="recto" />} label="Pièce d'identité — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)}>
-          <Labeled label="Numéro NINA *">
-            <TextInput
-              style={styles.input}
-              value={numeroNina}
-              onChangeText={setNumeroNina}
-              placeholder="Ex. 29804517603248B"
-              placeholderTextColor={colors.textFaint}
-              autoCapitalize="characters"
-              autoCorrect={false}
-            />
-          </Labeled>
-          <Labeled label="Numéro de carte *">
-            <TextInput
-              style={styles.input}
-              value={numeroCarte}
-              onChangeText={setNumeroCarte}
-              placeholder="Ex. KM4517203"
-              placeholderTextColor={colors.textFaint}
-              autoCapitalize="characters"
-              autoCorrect={false}
-            />
-          </Labeled>
-        </GuidedCapture>
-        <GuidedCapture illustration={<IdCardExample variant="verso" />} label="Pièce d'identité — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+        {typePieceIdentite === 'biometrique' ? (
+          <>
+            <GuidedCapture illustration={<IdCardExample variant="recto" />} label="Carte biométrique — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)}>
+              <Labeled label="Numéro NINA *">
+                <TextInput
+                  style={styles.input}
+                  value={numeroNina}
+                  onChangeText={setNumeroNina}
+                  placeholder="Ex. 29804517603248B"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                />
+              </Labeled>
+              <Labeled label="Numéro de carte *">
+                <TextInput
+                  style={styles.input}
+                  value={numeroCarte}
+                  onChangeText={setNumeroCarte}
+                  placeholder="Ex. KM4517203"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                />
+              </Labeled>
+            </GuidedCapture>
+            <GuidedCapture illustration={<IdCardExample variant="verso" />} label="Carte biométrique — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+          </>
+        ) : typePieceIdentite === 'passeport' ? (
+          <GuidedCapture illustration={<PassportExample />} label="Passeport — page d'identité *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)}>
+            <Labeled label="Numéro de passeport *">
+              <TextInput
+                style={styles.input}
+                value={numeroPasseport}
+                onChangeText={setNumeroPasseport}
+                placeholder="Ex. MA0123456"
+                placeholderTextColor={colors.textFaint}
+                autoCapitalize="characters"
+                autoCorrect={false}
+              />
+            </Labeled>
+            <Labeled label="Date d'expiration *">
+              <TextInput
+                style={styles.input}
+                value={dateExpirationPasseport}
+                onChangeText={setDateExpirationPasseport}
+                placeholder="JJ/MM/AAAA"
+                placeholderTextColor={colors.textFaint}
+                keyboardType="numbers-and-punctuation"
+              />
+            </Labeled>
+          </GuidedCapture>
+        ) : (
+          <>
+            <GuidedCapture illustration={<PermisExample variant="recto" />} label="Permis de conduire — recto *" doc={pieceIdentite} onPick={() => pickDoc(setPieceIdentite)} onClear={() => setPieceIdentite(null)}>
+              <Labeled label="Numéro de permis *">
+                <TextInput
+                  style={styles.input}
+                  value={numeroPermis}
+                  onChangeText={setNumeroPermis}
+                  placeholder="Ex. 05123456"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                />
+              </Labeled>
+              <Labeled label="Catégorie *">
+                <TextInput
+                  style={styles.input}
+                  value={categoriePermis}
+                  onChangeText={setCategoriePermis}
+                  placeholder="Ex. A, B"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                />
+              </Labeled>
+              <Labeled label="Date d'expiration *">
+                <TextInput
+                  style={styles.input}
+                  value={dateExpirationPermis}
+                  onChangeText={setDateExpirationPermis}
+                  placeholder="JJ/MM/AAAA"
+                  placeholderTextColor={colors.textFaint}
+                  keyboardType="numbers-and-punctuation"
+                />
+              </Labeled>
+            </GuidedCapture>
+            <GuidedCapture illustration={<PermisExample variant="verso" />} label="Permis de conduire — verso *" doc={pieceIdentiteVerso} onPick={() => pickDoc(setPieceIdentiteVerso)} onClear={() => setPieceIdentiteVerso(null)} />
+          </>
+        )}
         <DocField label="Certificat de résidence *" doc={residence} onPick={() => pickDoc(setResidence)} onClear={() => setResidence(null)} />
         <GuidedCapture illustration={<VignetteExample />} label="Justificatif de propriété *" doc={propriete} onPick={() => pickDoc(setPropriete)} onClear={() => setPropriete(null)} />
 
@@ -545,6 +668,86 @@ const VignetteExample = () => {
         </View>
       </View>
       <Text style={styles.cardExampleCaption}>👆 La vignette doit être celle de {currentYear} (année en cours) — les années précédentes ne sont pas acceptées</Text>
+    </View>
+  );
+};
+
+// Schéma illustré du passeport : une seule photo (contrairement à la carte
+// biométrique) — la page d'identité contient à la fois la photo/le nom ET la
+// bande MRZ, toutes deux au même endroit.
+const PassportExample = () => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.cardExample}>
+      <View style={styles.cardExampleFrame}>
+        <View style={styles.cardExampleBanner}>
+          <Text style={styles.cardExampleBannerText} numberOfLines={1}>RÉPUBLIQUE DU MALI — PASSEPORT</Text>
+        </View>
+        <View style={styles.cardExampleBody}>
+          <View style={styles.cardExamplePhoto}>
+            <Text style={styles.cardExamplePhotoIcon}>👤</Text>
+          </View>
+          <View style={styles.cardExampleFields}>
+            <CardFieldRow label="NOM" width="85%" />
+            <CardFieldRow label="PRÉNOM" width="70%" />
+            <CardFieldRow label="N° PASSEPORT" width="60%" />
+          </View>
+        </View>
+        <View style={styles.cardExampleMrz}>
+          <Text style={styles.cardExampleMrzLine} numberOfLines={1}>P&lt;MLI●●●●●●●●●●●●●●●●●●●●●●●●●●●●●●</Text>
+          <Text style={styles.cardExampleMrzLine} numberOfLines={1}>●●●●●●●●●●MLI●●●●●●M●●●●●●●●●●●●●●●●</Text>
+        </View>
+      </View>
+      <Text style={styles.cardExampleCaption}>👆 La page avec votre photo, votre nom ET la bande de texte en bas, toutes bien lisibles</Text>
+    </View>
+  );
+};
+
+// Schéma illustré du permis de conduire — recto (photo + identité + catégorie
+// demandée) et verso (tableau des catégories, sans zone MRZ : ce document n'a
+// pas de format de lecture automatique standardisé).
+const PermisExample = ({ variant }: { variant: 'recto' | 'verso' }) => {
+  const { colors, typography } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
+  return (
+    <View style={styles.cardExample}>
+      {variant === 'recto' ? (
+        <>
+          <View style={styles.cardExampleFrame}>
+            <View style={styles.cardExampleBanner}>
+              <Text style={styles.cardExampleBannerText} numberOfLines={1}>PERMIS DE CONDUIRE</Text>
+            </View>
+            <View style={styles.cardExampleBody}>
+              <View style={styles.cardExamplePhoto}>
+                <Text style={styles.cardExamplePhotoIcon}>👤</Text>
+              </View>
+              <View style={styles.cardExampleFields}>
+                <CardFieldRow label="NOM" width="85%" />
+                <CardFieldRow label="PRÉNOM" width="70%" />
+                <CardFieldRow label="N° PERMIS" width="60%" />
+              </View>
+            </View>
+          </View>
+          <Text style={styles.cardExampleCaption}>👆 Le côté avec votre photo, votre nom et votre prénom bien lisibles</Text>
+        </>
+      ) : (
+        <>
+          <View style={styles.cardExampleFrame}>
+            <View style={styles.permisCategRow}>
+              {['A', 'B', 'C', 'D'].map((cat) => (
+                <View key={cat} style={styles.permisCategBox}>
+                  <Text style={styles.permisCategText}>{cat}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.cardExampleFields}>
+              <CardFieldRow label="CATÉGORIES" width="75%" />
+            </View>
+          </View>
+          <Text style={styles.cardExampleCaption}>👆 Le côté avec le tableau des catégories autorisées</Text>
+        </>
+      )}
     </View>
   );
 };
@@ -729,6 +932,19 @@ const makeStyles = (colors: Palette, typography: Typography) =>
       alignItems: 'center',
     },
     enginText: { fontSize: 14, fontWeight: '700', color: colors.textMuted },
+    pieceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    pieceChip: {
+      flexGrow: 1,
+      minWidth: '30%',
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+    },
+    pieceText: { fontSize: 13, fontWeight: '700', color: colors.textMuted, textAlign: 'center' },
     field: { marginBottom: spacing.md },
     label: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 4 },
     input: {
@@ -802,6 +1018,17 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     vignetteYearText: { fontSize: 14, fontWeight: '800', color: colors.text },
     vignetteTitle: { flex: 1, fontSize: 15, fontWeight: '800', color: colors.danger, textAlign: 'center' },
+    permisCategRow: { flexDirection: 'row', gap: spacing.sm, padding: spacing.sm },
+    permisCategBox: {
+      width: 28,
+      height: 28,
+      borderRadius: radius.sm,
+      borderWidth: 1.5,
+      borderColor: colors.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    permisCategText: { fontSize: 13, fontWeight: '800', color: colors.text },
     guidedBlock: {
       backgroundColor: colors.surface,
       borderWidth: 1,
