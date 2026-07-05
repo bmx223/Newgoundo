@@ -75,6 +75,14 @@ export default function ImmatriculationScreen() {
   const [demandes, setDemandes] = useState<DemandeImmat[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Une seule demande ACTIVE par personne — une demande rejetée ne compte
+  // pas : le citoyen peut corriger et resoumettre (même règle appliquée côté
+  // base par le trigger enforce_one_immat_demande).
+  const canSubmitNewDemande =
+    demandes.length === 0 ||
+    user?.email === TEST_EMAIL ||
+    !demandes.some((d) => !String(d.statut || '').toLowerCase().startsWith('rejet'));
+
   const [typeEngin, setTypeEngin] = useState('moto');
   const [nom, setNom] = useState('');
   const [prenom, setPrenom] = useState('');
@@ -297,13 +305,13 @@ export default function ImmatriculationScreen() {
               </Text>
             </View>
 
-            {demandes.length === 0 || user?.email === TEST_EMAIL ? (
+            {canSubmitNewDemande ? (
             <TouchableOpacity style={styles.newBtn} onPress={() => setMode('form')} accessibilityRole="button" accessibilityLabel="Nouvelle demande">
               <Text style={styles.newBtnText}>＋  Nouvelle demande d'immatriculation</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.limitNote}>
-              <Text style={styles.limitText}>Vous avez déjà une demande d'immatriculation. Une seule demande est autorisée par personne.</Text>
+              <Text style={styles.limitText}>Vous avez déjà une demande d'immatriculation en cours. Une seule demande active est autorisée par personne.</Text>
             </View>
           )}
           </View>

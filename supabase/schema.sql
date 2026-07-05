@@ -789,7 +789,8 @@ create policy "document_hashes_insert_own" on public.document_hashes
   for insert to authenticated
   with check (user_id = auth.uid());
 
--- Une seule demande d'immatriculation par personne (compte).
+-- Une seule demande d'immatriculation ACTIVE par personne (compte) — une
+-- demande rejetée ne compte pas : le citoyen peut corriger et resoumettre.
 -- Exception temporaire : le compte de test (à retirer en production).
 create or replace function public.enforce_one_immat_demande()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -797,8 +798,11 @@ declare v_test uuid;
 begin
   select id into v_test from auth.users where email = 'diosaoretra2@gmail.com';
   if new.user_id is distinct from v_test
-     and exists (select 1 from public.demandes_immatriculation where user_id = new.user_id) then
-    raise exception 'Vous avez déjà soumis une demande d''immatriculation.';
+     and exists (
+       select 1 from public.demandes_immatriculation
+       where user_id = new.user_id and statut not ilike 'rejet%'
+     ) then
+    raise exception 'Vous avez déjà une demande d''immatriculation en cours.';
   end if;
   return new;
 end $$;
