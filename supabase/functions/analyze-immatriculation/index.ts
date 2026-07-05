@@ -154,9 +154,16 @@ Deno.serve(async (req) => {
   // NB : le fichier téléchargé est celui envoyé par l'app, déjà redimensionné à
   // 1600px côté client (voir compressDoc dans app/immatriculation/index.tsx) —
   // sans quoi le décodage JPEG pur JS dépasse les ressources de la fonction.
+  const documentType = String(d.type_piece_identite || 'biometrique');
+  // Le passeport tient sur UNE seule page (photo + nom + MRZ tous au même
+  // endroit) — contrairement à la carte biométrique et au permis, il n'a pas
+  // de verso à fournir. Ne pas signaler son absence comme un manque.
+  const versoOptional = documentType === 'passeport';
+
   for (const [kind, col] of DOCS) {
     const path = (d as Record<string, unknown>)[col] as string | null;
     if (!path) {
+      if (kind === 'identite_verso' && versoOptional) continue;
       flags.push({ code: 'document_manquant', label: `${DOC_LABEL[kind]} manquant`, severity: 'moyen' });
       score += 20;
       continue;
@@ -262,6 +269,7 @@ Deno.serve(async (req) => {
         headers: { 'Content-Type': 'application/json', 'x-inference-secret': Deno.env.get('INFERENCE_SECRET') ?? '' },
         body: JSON.stringify({
           demande_id,
+          document_type: documentType,
           documents,
           applicant: { nom: d.nom, prenom: d.prenom, telephone: d.telephone, adresse: d.adresse },
         }),
