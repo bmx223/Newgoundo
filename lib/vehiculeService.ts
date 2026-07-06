@@ -14,6 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { checkDemoMode, submitReport } from './reportService';
 import { persistQueuedMedia, removeQueuedMedia } from './mediaStore';
+import { buildVehiculeQrPayload, createVehiculeQrToken } from './vehiculeQr';
 
 /** Types de véhicules, centrés sur la réalité malienne (moto/tricycle d'abord). */
 export const VEHICULE_TYPES = [
@@ -43,6 +44,8 @@ export interface Vehicule {
   numero_proprietaire: string | null;
   photo_url: string | null; // preuve de propriété (chemin de stockage privé, ou URI local en démo)
   photo_identite_url: string | null; // pièce d'identité du propriétaire (facultatif)
+  qr_token: string | null;
+  qr_payload: string | null;
   vole: boolean;
   date_vol: string | null;
   vol_tracking: string | null; // n° de suivi du signalement de vol
@@ -194,6 +197,9 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
   const localPhoto = input.photoUri ? persistQueuedMedia(input.photoUri) : null;
   const localIdentite = input.photoIdentiteUri ? persistQueuedMedia(input.photoIdentiteUri) : null;
 
+  const qrToken = createVehiculeQrToken();
+  const qrPayload = buildVehiculeQrPayload(qrToken);
+
   if (isDemo || !isSupabaseConfigured) {
     const vehicule: Vehicule = {
       id: `veh-${Date.now()}`,
@@ -206,6 +212,8 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
       numero_proprietaire: input.numeroProprietaire ?? null,
       photo_url: localPhoto,
       photo_identite_url: localIdentite,
+      qr_token: qrToken,
+      qr_payload: qrPayload,
       vole: false,
       date_vol: null,
       vol_tracking: null,
@@ -229,6 +237,8 @@ export async function saveVehicule(input: VehiculeInput): Promise<Vehicule> {
       numero_chassis: input.numeroChassis ?? null,
       numero_immatriculation: input.numeroImmatriculation ?? null,
       numero_proprietaire: input.numeroProprietaire ?? null,
+      qr_token: qrToken,
+      qr_payload: qrPayload,
     })
     .select('*')
     .single();

@@ -12,6 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -198,7 +199,12 @@ export default function SignalerScreen() {
                 accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={`Catégorie ${cat.label}`}
               >
-                <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                <MaterialCommunityIcons
+                  name={isSelected ? cat.icon : cat.iconOutline}
+                  size={18}
+                  color={isSelected ? colors.white : cat.color}
+                  style={styles.categoryIcon}
+                />
                 <Text style={[styles.categoryLabel, isSelected && { color: colors.white }]}>{cat.label}</Text>
               </TouchableOpacity>
             );
@@ -220,6 +226,12 @@ export default function SignalerScreen() {
                 accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={`Gravité ${g.label}`}
               >
+                <MaterialCommunityIcons
+                  name={isSelected ? g.icon : g.iconOutline}
+                  size={16}
+                  color={isSelected ? colors.white : g.color}
+                  style={styles.graviteIcon}
+                />
                 <Text style={[styles.graviteText, isSelected && { color: colors.white }]}>{g.label}</Text>
               </TouchableOpacity>
             );
@@ -256,11 +268,11 @@ export default function SignalerScreen() {
         ) : (
           <View style={styles.photoRow}>
             <TouchableOpacity style={styles.cameraButton} activeOpacity={0.7} onPress={handleTakePhoto}>
-              <Text style={styles.cameraEmoji}>📸</Text>
+              <MaterialCommunityIcons name="camera-outline" size={28} color={colors.primary} style={styles.cameraIcon} />
               <Text style={styles.cameraText}>Photo</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.cameraButton} activeOpacity={0.7} onPress={handlePickFromGallery}>
-              <Text style={styles.cameraEmoji}>🖼️</Text>
+              <MaterialCommunityIcons name="image-multiple-outline" size={28} color={colors.primary} style={styles.cameraIcon} />
               <Text style={styles.cameraText}>Galerie</Text>
             </TouchableOpacity>
           </View>
@@ -280,7 +292,10 @@ export default function SignalerScreen() {
           <Text style={styles.sectionTitle}>Localisation</Text>
         <View style={styles.locationCard}>
           <View style={styles.locationHeader}>
-            <Text style={styles.locationLabel}>📍 Position GPS</Text>
+            <View style={styles.locationLabelRow}>
+              <MaterialCommunityIcons name="map-marker-outline" size={14} color={colors.textFaint} />
+              <Text style={styles.locationLabel}>Position GPS</Text>
+            </View>
             <TouchableOpacity onPress={fetchLocation} disabled={loadingLocation}>
               {loadingLocation ? (
                 <ActivityIndicator size="small" color={colors.primary} />
@@ -355,10 +370,12 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     borderRadius: radius.xl,
     ...shadows.sm,
   },
-  categoryEmoji: { fontSize: 18, marginRight: 6 },
+  categoryIcon: { marginRight: 6 },
   categoryLabel: { fontSize: 14, fontWeight: '600', color: colors.text },
   graviteRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.xl },
   graviteChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
     minHeight: 44,
@@ -368,6 +385,7 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  graviteIcon: { marginRight: 5 },
   graviteText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
   textArea: {
     backgroundColor: colors.surface,
@@ -393,7 +411,7 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cameraEmoji: { fontSize: 28, marginBottom: 6 },
+  cameraIcon: { marginBottom: 6 },
   cameraText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
   previewContainer: { marginHorizontal: spacing.xl, position: 'relative', borderRadius: radius.lg, overflow: 'hidden' },
   previewImage: { width: '100%', height: 200, resizeMode: 'cover' },
@@ -417,6 +435,7 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     ...shadows.sm,
   },
   locationHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  locationLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   locationLabel: { fontSize: 12, fontWeight: '700', color: colors.textFaint, textTransform: 'uppercase' },
   repereInput: {
     marginTop: spacing.md,

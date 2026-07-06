@@ -290,10 +290,12 @@ create policy "media_insert_own" on storage.objects
   for insert to authenticated
   with check (bucket_id = 'denonciations');
 
+-- Volontairement AUCUNE lecture pour le propriétaire une fois le média envoyé :
+-- si son téléphone est repris/consulté sans son consentement après l'envoi
+-- (ex. par une personne violente ou un proche), rien ne doit pouvoir être
+-- rouvert depuis l'app pour montrer ce qui a déjà été signalé. Seuls les
+-- agents/admins habilités peuvent relire ces médias (politique "media_read_agent").
 drop policy if exists "media_read_own" on storage.objects;
-create policy "media_read_own" on storage.objects
-  for select to authenticated
-  using (bucket_id = 'denonciations' and owner = auth.uid());
 
 drop policy if exists "media_delete_own" on storage.objects;
 create policy "media_delete_own" on storage.objects

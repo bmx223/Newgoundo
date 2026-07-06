@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "GOUNDO Agent",
+    "slug": "goundo-agent",
+    "scheme": "goundo-agent",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autoriser l’accès à la caméra pour scanner les QR codes des véhicules."
+        }
+      ]
+    ]
+  }
+}

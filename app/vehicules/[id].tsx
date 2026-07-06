@@ -28,6 +28,8 @@ import {
 } from '../../lib/vehiculeService';
 import { VehiculeForm } from '../../components/VehiculeForm';
 import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../theme';
+import QRCode from 'react-native-qrcode-svg';
+import { getVehiculeQrDisplayValue } from '../../lib/vehiculeQr';
 
 export default function VehiculeDetailScreen() {
   const router = useRouter();
@@ -78,7 +80,7 @@ export default function VehiculeDetailScreen() {
   const confirmDelete = () => {
     const msg = 'Supprimer définitivement ce véhicule ?';
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(msg)) performDelete();
+      if (typeof globalThis.window !== 'undefined' && globalThis.window.confirm(msg)) performDelete();
       return;
     }
     Alert.alert('Supprimer', msg, [
@@ -132,6 +134,15 @@ export default function VehiculeDetailScreen() {
               <Text style={styles.infoValue} selectable>{vehicule.numero_proprietaire}</Text>
             </View>
           ) : null}
+
+          <View style={styles.qrCard}>
+            <Text style={styles.qrTitle}>QR de contrôle</Text>
+            <Text style={styles.qrHint}>Ce QR est opaque pour un citoyen lambda ; seul un agent disposant de l’application dédiée peut le lire.</Text>
+            <View style={styles.qrBox}>
+              <QRCode value={vehicule.qr_payload ?? 'goundo:vehicule:v1:demo'} size={180} backgroundColor="white" color={colors.primary} />
+            </View>
+            <Text style={styles.qrValue}>{getVehiculeQrDisplayValue(vehicule.qr_payload ?? '')}</Text>
+          </View>
 
           <Text style={styles.proofLabel}>Preuve de propriété</Text>
           {photoUri ? (
@@ -228,6 +239,11 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     infoLabel: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
     infoValue: { fontSize: 14, fontWeight: '700', color: colors.text },
+    qrCard: { marginBottom: spacing.lg, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+    qrTitle: { fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: 4 },
+    qrHint: { ...typography.label, color: colors.textFaint, marginBottom: spacing.md },
+    qrBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.md },
+    qrValue: { marginTop: spacing.sm, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
     proofLabel: { ...typography.label, textTransform: 'uppercase', marginTop: spacing.xl, marginBottom: spacing.sm },
     proof: { width: '100%', height: 240, borderRadius: radius.lg, resizeMode: 'cover' },
     noProof: {

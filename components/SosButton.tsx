@@ -6,8 +6,9 @@ import { AssistantChatSheet } from './AssistantChatSheet';
 
 /**
  * Bouton flottant d'assistant virtuel, présent au-dessus de la barre d'onglets.
- * Il ouvre un panneau de conversation local, moderne et statique pour présenter
- * la future assistance GOUNDO sans réseau ni backend.
+ * Ouvre un panneau guidé (suivi de dossier, actualités, aide générale, accès
+ * rapide au signalement) ; la conversation libre en langage naturel n'est pas
+ * encore implémentée.
  */
 export function SosButton({ bottom = 78 }: { bottom?: number }) {
   const { colors } = useTheme();

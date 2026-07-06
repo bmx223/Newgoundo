@@ -4,7 +4,7 @@
  * de cession) et, facultative, pièce d'identité du propriétaire.
  * Aligné sur les conventions GOUNDO : makeStyles(colors, typography), Button.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -17,6 +17,8 @@ import {
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as MediaLibrary from 'expo-media-library';
+import { captureRef } from 'react-native-view-shot';
 import { Button } from './ui/Button';
 import {
   saveVehicule,
@@ -27,6 +29,8 @@ import {
   Vehicule,
 } from '../lib/vehiculeService';
 import { spacing, radius, useTheme, Palette, Typography } from '../theme';
+import QRCode from 'react-native-qrcode-svg';
+import { getVehiculeQrDisplayValue } from '../lib/vehiculeQr';
 
 function notify(title: string, message: string) {
   if (Platform.OS === 'web') alert(`${title}\n${message}`);
@@ -61,6 +65,8 @@ export function VehiculeForm({
   const [existingIdentite, setExistingIdentite] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [savingQr, setSavingQr] = useState(false);
+  const qrRef = useRef<View | null>(null);
 
   // En édition : résout les photos existantes pour les afficher (sans re-téléverser).
   useEffect(() => {
@@ -86,6 +92,34 @@ export function VehiculeForm({
       ? await ImagePicker.launchCameraAsync({ quality: 0.7 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.7 });
     if (!result.canceled && result.assets?.[0]) setter(result.assets[0].uri);
+  };
+
+  const saveQrToGallery = async () => {
+    if (!qrRef.current) {
+      notify('QR introuvable', 'Impossible de préparer l’image du QR pour l’export.');
+      return;
+    }
+
+    const permission = await MediaLibrary.requestPermissionsAsync();
+    if (!permission.granted) {
+      notify('Permission requise', 'Autorisez l’accès à la galerie pour enregistrer le QR.');
+      return;
+    }
+
+    try {
+      setSavingQr(true);
+      const uri = await captureRef(qrRef.current, {
+        format: 'png',
+        quality: 1,
+        result: 'tmpfile',
+      });
+      await MediaLibrary.saveToLibraryAsync(uri);
+      notify('QR enregistré', 'Le QR a été enregistré dans votre galerie pour impression.');
+    } catch (e: any) {
+      notify('Échec', e?.message || 'Impossible d’enregistrer le QR.');
+    } finally {
+      setSavingQr(false);
+    }
   };
 
   const submit = async () => {
@@ -190,6 +224,18 @@ export function VehiculeForm({
         onPick={(fromCamera) => pick(fromCamera, setIdentiteUri)}
         onClear={() => (identiteUri ? setIdentiteUri(null) : setExistingIdentite(null))}
       />
+
+      <View style={styles.qrSection}>
+        <Text style={styles.qrTitle}>QR sécurisé</Text>
+        <Text style={styles.qrHint}>Un QR unique sera généré après enregistrement pour protéger l’identité du propriétaire.</Text>
+        <View ref={qrRef} collapsable={false} style={styles.qrPreviewBox}>
+          <QRCode value={vehicule?.qr_payload ?? 'goundo:vehicule:v1:demo'} size={180} backgroundColor="white" color={colors.primary} />
+        </View>
+        {vehicule?.qr_payload ? <Text style={styles.qrValue}>{getVehiculeQrDisplayValue(vehicule.qr_payload)}</Text> : null}
+        <TouchableOpacity style={styles.qrSaveBtn} onPress={saveQrToGallery} disabled={savingQr} accessibilityRole="button">
+          <Text style={styles.qrSaveText}>{savingQr ? 'Enregistrement…' : 'Enregistrer le QR pour l’imprimer'}</Text>
+        </TouchableOpacity>
+      </View>
 
       <Button
         label={isEdit ? 'Enregistrer les modifications' : 'Enregistrer le véhicule'}
@@ -301,6 +347,13 @@ const makeStyles = (colors: Palette, typography: Typography) =>
     },
     photoEmoji: { fontSize: 26, marginBottom: 4 },
     photoText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+    qrSection: { marginTop: spacing.xl, padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
+    qrTitle: { fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: 4 },
+    qrHint: { ...typography.label, color: colors.textFaint, marginBottom: spacing.md },
+    qrPreviewBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.md, backgroundColor: colors.white, borderRadius: radius.md },
+    qrValue: { marginTop: spacing.sm, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
+    qrSaveBtn: { marginTop: spacing.md, backgroundColor: colors.primary, borderRadius: radius.pill, paddingVertical: spacing.md, alignItems: 'center' },
+    qrSaveText: { color: colors.white, fontSize: 14, fontWeight: '700' },
     previewContainer: { position: 'relative', borderRadius: radius.lg, overflow: 'hidden' },
     preview: { width: '100%', height: 200, resizeMode: 'cover' },
     deleteBtn: {

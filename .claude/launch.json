@@ -9,9 +9,9 @@
     },
     {
       "name": "Expo Web",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "web"],
-      "port": 8081
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["expo", "start", "--web", "--port", "8083"],
+      "port": 8083
     },
     {
       "name": "Expo Android",

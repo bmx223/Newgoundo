@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,12 +8,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import {
   fetchDenonciationById,
   fetchDenonciationEvents,
-  getMediaSignedUrl,
   DenonciationRow,
   DenonciationEventRow,
 } from '../../lib/reportService';
@@ -25,16 +23,21 @@ import { spacing, radius, shadows, useTheme, Palette, Typography } from '../../t
 const AUDIO_EXT = /\.(m4a|aac|mp3|wav|caf)(\?|$)/i;
 const isAudio = (uri: string) => AUDIO_EXT.test(uri) || uri.includes('-audio-');
 
-/** Sépare les médias d'un signalement en photo / audio. */
-function splitMedia(report: DenonciationRow): { image: string | null; audio: string | null } {
+/**
+ * Détecte simplement la présence de médias joints, sans jamais les résoudre
+ * en URL affichable : une fois le signalement envoyé, l'auteur ne doit plus
+ * pouvoir revoir le contenu (protection en cas de téléphone consulté sans
+ * son consentement). Voir la politique storage "media_read_own" (supprimée).
+ */
+function detectMedia(report: DenonciationRow): { hasImage: boolean; hasAudio: boolean } {
   const urls = report.media_urls?.length ? report.media_urls : report.media_url ? [report.media_url] : [];
-  let image: string | null = null;
-  let audio: string | null = null;
+  let hasImage = false;
+  let hasAudio = false;
   for (const url of urls) {
-    if (isAudio(url)) audio = url;
-    else image = url;
+    if (isAudio(url)) hasAudio = true;
+    else hasImage = true;
   }
-  return { image, audio };
+  return { hasImage, hasAudio };
 }
 
 function formatDateTime(iso: string | null) {
@@ -48,11 +51,6 @@ function formatDateTime(iso: string | null) {
   });
 }
 
-function formatTime(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
 export default function DenonciationDetailScreen() {
   const router = useRouter();
   const { colors, typography } = useTheme();
@@ -61,8 +59,6 @@ export default function DenonciationDetailScreen() {
 
   const [report, setReport] = useState<DenonciationRow | null>(null);
   const [events, setEvents] = useState<DenonciationEventRow[]>([]);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -75,15 +71,7 @@ export default function DenonciationDetailScreen() {
         return;
       }
       setReport(data);
-      const { image, audio } = splitMedia(data);
-      const [signedImage, signedAudio, timeline] = await Promise.all([
-        getMediaSignedUrl(image),
-        getMediaSignedUrl(audio),
-        fetchDenonciationEvents(data.id),
-      ]);
-      setImageUrl(signedImage);
-      setAudioUrl(signedAudio);
-      setEvents(timeline);
+      setEvents(await fetchDenonciationEvents(data.id));
     } catch (err) {
       console.log('Erreur chargement détail:', err);
       setNotFound(true);
@@ -98,6 +86,7 @@ export default function DenonciationDetailScreen() {
 
   const category = report ? getCategory(report.categorie) : null;
   const gravite = report ? getGravite(report.gravite) : null;
+  const { hasImage, hasAudio } = report ? detectMedia(report) : { hasImage: false, hasAudio: false };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -131,7 +120,9 @@ export default function DenonciationDetailScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           {/* En-tête : catégorie + statut */}
           <View style={styles.titleRow}>
-            <Text style={styles.categoryEmoji}>{category?.emoji}</Text>
+            <View style={[styles.categoryIconBadge, { backgroundColor: category?.color }]}>
+              <MaterialCommunityIcons name={category?.icon ?? 'dots-horizontal-circle'} size={22} color={colors.white} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.categoryLabel}>{category?.label}</Text>
               <Text style={styles.tracking}>N° {report.tracking_number}</Text>
@@ -142,24 +133,27 @@ export default function DenonciationDetailScreen() {
           {/* Méta : gravité + date */}
           <View style={styles.metaRow}>
             <View style={[styles.graviteChip, { backgroundColor: gravite?.color }]}>
+              <MaterialCommunityIcons name={gravite?.icon ?? 'gauge'} size={13} color={colors.white} style={styles.graviteIcon} />
               <Text style={styles.graviteText}>Gravité : {gravite?.label}</Text>
             </View>
             <Text style={styles.date}>{formatDateTime(report.created_at)}</Text>
           </View>
 
-          {/* Photo */}
-          {imageUrl && (
+          {/* Médias joints — non consultables après l'envoi, pour la protection du signalant */}
+          {(hasImage || hasAudio) && (
             <>
-              <Text style={styles.sectionTitle}>Photo</Text>
-              <Image source={{ uri: imageUrl }} style={styles.photo} accessibilityLabel="Photo du signalement" />
-            </>
-          )}
-
-          {/* Message vocal */}
-          {audioUrl && (
-            <>
-              <Text style={styles.sectionTitle}>Message vocal</Text>
-              <AudioPlayback url={audioUrl} />
+              <Text style={styles.sectionTitle}>Médias joints</Text>
+              <View style={styles.mediaLockedCard}>
+                <Text style={styles.mediaLockedIcon}>🔒</Text>
+                <Text style={styles.mediaLockedText}>
+                  {hasImage && hasAudio
+                    ? 'Photo et message vocal transmis aux secours. '
+                    : hasImage
+                    ? 'Photo transmise aux secours. '
+                    : 'Message vocal transmis aux secours. '}
+                  Par mesure de protection, ils ne sont plus consultables depuis l'application après l'envoi.
+                </Text>
+              </View>
             </>
           )}
 
@@ -170,7 +164,10 @@ export default function DenonciationDetailScreen() {
           {/* Localisation */}
           <Text style={styles.sectionTitle}>Localisation</Text>
           <View style={styles.locationCard}>
-            <Text style={styles.locationValue}>📍 {report.repere_local}</Text>
+            <View style={styles.locationValueRow}>
+              <MaterialCommunityIcons name="map-marker-outline" size={15} color={colors.text} />
+              <Text style={styles.locationValue}>{report.repere_local}</Text>
+            </View>
             {report.latitude != null && report.longitude != null && (
               <Text style={styles.coordinates}>
                 Lat {report.latitude.toFixed(5)}, Lon {report.longitude.toFixed(5)}
@@ -205,41 +202,6 @@ export default function DenonciationDetailScreen() {
   );
 }
 
-/** Lecteur audio pour le message vocal du signalement. */
-function AudioPlayback({ url }: { url: string }) {
-  const { colors, typography } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, typography), [colors, typography]);
-  const player = useAudioPlayer(url);
-  const status = useAudioPlayerStatus(player);
-
-  const togglePlay = () => {
-    if (status.playing) {
-      player.pause();
-      return;
-    }
-    const finished =
-      status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration);
-    if (finished) player.seekTo(0);
-    player.play();
-  };
-
-  return (
-    <View style={styles.audioCard}>
-      <Pressable
-        style={styles.audioBtn}
-        onPress={togglePlay}
-        accessibilityRole="button"
-        accessibilityLabel={status.playing ? 'Mettre en pause' : 'Écouter le message vocal'}
-      >
-        <Text style={styles.audioIcon}>{status.playing ? '⏸' : '▶'}</Text>
-      </Pressable>
-      <Text style={styles.audioTime}>
-        {formatTime((status.currentTime || 0) * 1000)} / {formatTime((status.duration || 0) * 1000)}
-      </Text>
-    </View>
-  );
-}
-
 const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
@@ -262,11 +224,24 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
   emptyBtnText: { color: colors.white, fontWeight: '700' },
   content: { padding: spacing.xl, paddingBottom: 40 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
-  categoryEmoji: { fontSize: 32 },
+  categoryIconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   categoryLabel: { ...typography.h2 },
   tracking: { ...typography.caption, fontFamily: 'monospace', marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.lg },
-  graviteChip: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.pill },
+  graviteChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  graviteIcon: { marginRight: 5 },
   graviteText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   date: { ...typography.caption },
   sectionTitle: {
@@ -278,19 +253,8 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     marginTop: spacing.xl,
     marginBottom: spacing.md,
   },
-  photo: { width: '100%', height: 220, borderRadius: radius.lg, resizeMode: 'cover' },
   description: { ...typography.body, lineHeight: 22, color: colors.textMuted },
-  locationCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    ...shadows.sm,
-  },
-  locationValue: { fontSize: 14, fontWeight: '600', color: colors.text },
-  coordinates: { fontSize: 11, color: colors.textFaint, fontFamily: 'monospace', marginTop: 4 },
-  audioCard: {
+  mediaLockedCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -301,16 +265,19 @@ const makeStyles = (colors: Palette, typography: Typography) => StyleSheet.creat
     padding: spacing.lg,
     ...shadows.sm,
   },
-  audioBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
+  mediaLockedIcon: { fontSize: 22 },
+  mediaLockedText: { ...typography.body, flex: 1, color: colors.textMuted, lineHeight: 20 },
+  locationCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    ...shadows.sm,
   },
-  audioIcon: { fontSize: 18, color: colors.white },
-  audioTime: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  locationValueRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  locationValue: { fontSize: 14, fontWeight: '600', color: colors.text },
+  coordinates: { fontSize: 11, color: colors.textFaint, fontFamily: 'monospace', marginTop: 4 },
   timeline: { marginTop: spacing.xs },
   eventRow: { flexDirection: 'row', gap: spacing.md },
   eventMarkerColumn: { alignItems: 'center', width: 16 },

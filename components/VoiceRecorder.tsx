@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   useAudioRecorder,
   useAudioRecorderState,
@@ -132,7 +133,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
         <ActivityIndicator color={colors.primary} />
       ) : (
         <>
-          <Text style={styles.micIcon}>🎙️</Text>
+          <MaterialCommunityIcons name="microphone-outline" size={22} color={colors.textMuted} style={styles.micIcon} />
           <Text style={styles.startText}>Enregistrer un message vocal</Text>
         </>
       )}
@@ -201,7 +202,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     marginHorizontal: spacing.xl,
     gap: spacing.sm,
   },
-  micIcon: { fontSize: 22 },
+  micIcon: {},
   startText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
   card: {
     flexDirection: 'row',
